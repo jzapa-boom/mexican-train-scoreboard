@@ -759,7 +759,9 @@ function App(){
     try{
       await fb().update(fb().ref(fb().db),updates);
       setSelected({});setCameraScore(null);setEditingRound(null);setScoringFor("");
-      navigate("scorecard");
+      // If this score ended the game, the live listener has already sent us to Game Over;
+      // don't bounce back to the scorecard (the last scorer never saw the results).
+      navigate(updates[`games/${gameCode}/status`]==="done"?"gameover":"scorecard");
     }catch(err){
       console.error('Submit score failed:', err.code, err.message, err);
       if(err.code==='PERMISSION_DENIED' || err.message?.includes('PERMISSION_DENIED')){
