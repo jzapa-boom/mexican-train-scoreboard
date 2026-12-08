@@ -142,6 +142,10 @@ TOTAL: <number>`;
     const debugInfo = [];
 
     for (let i = 0; i < results.length; i++) {
+      if (results[i]?.error) {
+        // Gemini rejected the call (bad/expired key, quota, retired model...). Log it so it shows in Netlify function logs.
+        console.error(`Gemini pass ${i + 1} error:`, JSON.stringify(results[i].error));
+      }
       const parsed = parseGeminiResponse(results[i]);
       debugInfo.push({
         pass: i + 1,
@@ -159,7 +163,11 @@ TOTAL: <number>`;
     if (counts.length === 0) {
       return {
         statusCode: 422,
-        body: JSON.stringify({ error: "Could not parse count from any pass" }),
+        body: JSON.stringify({
+        error: results.some((r) => r?.error)
+          ? "Pip counter service unavailable"
+          : "Could not parse count from any pass",
+      }),
       };
     }
 
