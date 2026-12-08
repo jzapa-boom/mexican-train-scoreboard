@@ -1,0 +1,34 @@
+{
+  "rules": {
+    "games": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "statsCounted": {
+      "$code": {
+        "$player": {
+          ".read": "auth != null",
+          ".write": "auth != null && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "profiles": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid",
+        "gamesPlayed": { ".write": "auth != null", ".validate": "newData.isNumber()" },
+        "wins":        { ".write": "auth != null", ".validate": "newData.isNumber()" },
+        "totalScore":  { ".write": "auth != null", ".validate": "newData.isNumber()" },
+        "gameHistory": { ".write": "auth != null" }
+      }
+    },
+    "entitlements": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    }
+  }
+}
