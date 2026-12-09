@@ -1,0 +1,156 @@
+/*
+ * On-device domino pip counter (no AI, no server, no API key).
+ * JavaScript port of the April 2026 OpenCV prototype (pip_counter.py), which
+ * counted 82/82 on both test photos (wood and marble tables).
+ *
+ * Method: normalise to ~1600px tall, take the LAB lightness channel, run Hough
+ * circle detection at 7 sensitivities, keep only dark circles on a bright tile,
+ * and count circles found in at least 4 of the 7 runs. Works for any pip colour.
+ *
+ * Usage (browser): const n = await PipCounter.countFromFile(file);
+ * Usage (tests):   PipCounter.countPips(cv, rgbaMat)
+ */
+(function (root) {
+  var OPENCV_URL = "https://unpkg.com/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js";
+  var TARGET_H = 1600;
+  var PARAM2_VALUES = [16, 17, 18, 19, 20, 21, 22];
+  var GRID_SIZE = 12;
+  var MAJORITY = Math.floor(PARAM2_VALUES.length / 2) + 1; // 4 of 7
+
+  // Mean of `img` inside a circle (filled if thickness < 0) drawn the same way
+  // cv2.circle does, computed on a small region so it stays fast.
+  function circleMean(cv, img, cx, cy, radius, thickness) {
+    var pad = radius + (thickness > 0 ? Math.ceil(thickness / 2) : 0) + 2;
+    var x0 = Math.max(0, cx - pad), y0 = Math.max(0, cy - pad);
+    var x1 = Math.min(img.cols, cx + pad + 1), y1 = Math.min(img.rows, cy + pad + 1);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    var rect = new cv.Rect(x0, y0, x1 - x0, y1 - y0);
+    var roi = img.roi(rect);
+    var mask = cv.Mat.zeros(rect.height, rect.width, cv.CV_8UC1);
+    cv.circle(mask, new cv.Point(cx - x0, cy - y0), radius, new cv.Scalar(255), thickness);
+    var m = cv.mean(roi, mask)[0];
+    roi.delete(); mask.delete();
+    return m;
+  }
+
+  // Pip size depends on how close the photo was taken, and Hough only looks for
+  // pips 10-25px wide. So we count at several working sizes. Among sizes that find
+  // close to the most pips, we keep the one whose pips are nearest 14px radius,
+  // the size the prototype was tuned at (very large sizes pick up wood grain).
+  var TARGET_HEIGHTS = [2400, 1600, 1100, 750, 500, 350];
+  var IDEAL_RADIUS = 14;
+  function countPips(cv, rgba) {
+    var runs = [], max = 0;
+    for (var i = 0; i < TARGET_HEIGHTS.length; i++) {
+      var r = countAtHeight(cv, rgba, TARGET_HEIGHTS[i]);
+      r.height = TARGET_HEIGHTS[i];
+      r.radius = medianR(r.pips);
+      runs.push(r);
+      if (r.count > max) max = r.count;
+    }
+    var best = null;
+    runs.forEach(function (r) {
+      if (r.count < max * 0.8) return;
+      if (!best || Math.abs(r.radius - IDEAL_RADIUS) < Math.abs(best.radius - IDEAL_RADIUS)) best = r;
+    });
+    return best || { count: 0, pips: [] };
+  }
+
+  function medianR(p) { if (!p.length) return 0; var a = p.map(function (x) { return x[2]; }).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
+
+  function countAtHeight(cv, rgba, TARGET_H) {
+    var mats = [];
+    function track(m) { mats.push(m); return m; }
+    try {
+      var img = rgba;
+      var scale = TARGET_H / img.rows;
+      if (Math.abs(scale - 1.0) > 0.1) {
+        var resized = track(new cv.Mat());
+        cv.resize(img, resized, new cv.Size(0, 0), scale, scale, cv.INTER_AREA);
+        img = resized;
+      }
+      var rgb = track(new cv.Mat());
+      cv.cvtColor(img, rgb, img.channels() === 4 ? cv.COLOR_RGBA2RGB : cv.COLOR_BGR2RGB);
+      var lab = track(new cv.Mat());
+      cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab);
+      var planes = track(new cv.MatVector());
+      cv.split(lab, planes);
+      var L = track(planes.get(0));
+      var blurred = track(new cv.Mat());
+      cv.GaussianBlur(L, blurred, new cv.Size(9, 9), 2);
+
+      var w = L.cols, h = L.rows;
+      var votes = {};
+      for (var i = 0; i < PARAM2_VALUES.length; i++) {
+        var circles = new cv.Mat();
+        cv.HoughCircles(blurred, circles, cv.HOUGH_GRADIENT, 1.2, 24, 70, PARAM2_VALUES[i], 10, 25);
+        var d = circles.data32F;
+        for (var k = 0; k + 2 < d.length; k += 3) {
+          var cx = Math.trunc(d[k]), cy = Math.trunc(d[k + 1]), r = Math.trunc(d[k + 2]);
+          if (cy >= h || cx >= w) continue;
+          var ringMean = circleMean(cv, L, cx, cy, r + 8, 4);   // tile surface around the pip
+          var pipMean = circleMean(cv, L, cx, cy, Math.max(1, r - 2), -1); // the pip itself
+          if (ringMean > 140 && pipMean < ringMean - 15) {
+            var key = Math.floor(cx / GRID_SIZE) + "," + Math.floor(cy / GRID_SIZE);
+            if (!votes[key]) votes[key] = { pos: [cx, cy, r], votes: 0 };
+            votes[key].votes++;
+          }
+        }
+        circles.delete();
+      }
+      var pips = [];
+      for (var g in votes) if (votes[g].votes >= MAJORITY) pips.push(votes[g].pos);
+      return { count: pips.length, pips: pips };
+    } finally {
+      mats.forEach(function (m) { try { m.delete(); } catch (e) {} });
+    }
+  }
+
+  var cvPromise = null;
+  function loadOpenCV() {
+    if (cvPromise) return cvPromise;
+    cvPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = OPENCV_URL;
+      s.async = true;
+      s.onload = function () {
+        // Don't await cv itself: this build is "thenable" and resolving with it loops forever.
+        var cv = root.cv;
+        var done = function () { var c = root.cv; delete c.then; resolve(c); };
+        if (cv && cv.Mat) done();
+        else if (cv) cv.onRuntimeInitialized = done;
+        else reject(new Error("counter failed to load"));
+      };
+      s.onerror = function () { cvPromise = null; reject(new Error("counter failed to load, check your connection")); };
+      document.head.appendChild(s);
+    });
+    return cvPromise;
+  }
+
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var im = new Image();
+      im.onload = function () { URL.revokeObjectURL(url); resolve(im); };
+      im.onerror = function () { URL.revokeObjectURL(url); reject(new Error("couldn't read that photo")); };
+      im.src = url;
+    });
+  }
+
+  async function countFromFile(file) {
+    var results = await Promise.all([loadOpenCV(), loadImage(file)]);
+    var cv = results[0], im = results[1];
+    // Cap very large photos to save phone memory; countPips rescales to 1600px tall.
+    var s = Math.min(1, (TARGET_H * 2) / im.naturalHeight);
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(im.naturalWidth * s);
+    canvas.height = Math.round(im.naturalHeight * s);
+    canvas.getContext("2d").drawImage(im, 0, 0, canvas.width, canvas.height);
+    var mat = cv.imread(canvas);
+    try { return countPips(cv, mat).count; } finally { mat.delete(); }
+  }
+
+  var api = { countPips: countPips, countFromFile: countFromFile, preload: loadOpenCV };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.PipCounter = api;
+})(typeof window !== "undefined" ? window : globalThis);
