@@ -78,10 +78,14 @@ exports.handler = async function (event) {
     }
 
     // --- Configuration ---
-    // Switch to "gemini-2.5-pro" for better accuracy (slower, ~10-15s)
-    const MODEL = "gemini-2.5-flash";
+    // gemini-2.5-flash is closed to new users and was failing on production, so we
+    // default to Google's current recommended Flash model. Set GEMINI_MODEL in Netlify
+    // to switch models without a code change. If a model is retired (404), we fall back.
+    const MODELS = [process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
+      .filter((m, i, a) => m && a.indexOf(m) === i);
     const PASSES = 3;
-    const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`;
+    const apiUrl = (model) =>
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
     const prompt = `You are counting pips (dots) on domino tiles. Be precise — accuracy matters more than speed.
 
@@ -122,22 +126,32 @@ TOTAL: <number>`;
           ],
         },
       ],
+      // Newer Gemini models "think" before answering and that counts toward the
+      // output limit, so leave plenty of room. Gemini 3+ recommends default temperature.
       generationConfig: {
-        maxOutputTokens: 2048,
-        temperature: 0.1,
+        maxOutputTokens: 8192,
       },
     };
 
     // --- Multi-pass consensus ---
-    const promises = Array.from({ length: PASSES }, () =>
-      fetch(API_URL, {
+    const callGemini = (model) =>
+      fetch(apiUrl(model), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // Key in a header, not the URL, so it never shows up in logged URLs.
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify(requestBody),
-      }).then((r) => r.json())
-    );
+      }).then((r) => r.json());
 
-    const results = await Promise.all(promises);
+    let model;
+    let results = [];
+    for (model of MODELS) {
+      results = await Promise.all(Array.from({ length: PASSES }, () => callGemini(model)));
+      // Only try the next model if this one doesn't exist (retired/renamed).
+      const missing = results.every((r) => r?.error?.code === 404 || r?.error?.status === "NOT_FOUND");
+      if (!missing) break;
+      console.error(`Gemini model ${model} not found, trying next`);
+    }
+
     const counts = [];
     const debugInfo = [];
 
@@ -161,14 +175,12 @@ TOTAL: <number>`;
     console.log("Pass results:", JSON.stringify(debugInfo, null, 2));
 
     if (counts.length === 0) {
-      return {
-        statusCode: 422,
-        body: JSON.stringify({
-        error: results.some((r) => r?.error)
-          ? "Pip counter service unavailable"
-          : "Could not parse count from any pass",
-      }),
-      };
+      const gErr = results.find((r) => r?.error)?.error;
+      // Short, key-free reason so a failed photo tells us what Google said.
+      const reason = gErr ? `${gErr.status || gErr.code || "error"}: ${String(gErr.message || "").slice(0, 160)}` : "";
+      return json(gErr ? 502 : 422, {
+        error: gErr ? `Pip counter service unavailable (${reason})` : "Could not parse count from any pass",
+      });
     }
 
     // Take the median
@@ -183,9 +195,11 @@ TOTAL: <number>`;
       body: JSON.stringify({
         count: median,
         passes: counts,
+        model,
       }),
     };
   } catch (err) {
+    console.error("analyze-pips error:", err);
     return {
       statusCode: 500,
       body: JSON.stringify({ error: "Server error" }),
