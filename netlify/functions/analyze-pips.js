@@ -1,20 +1,80 @@
+// ── Access control ──────────────────────────────────────────────────────────
+// Camera AI costs money per call (3 Gemini calls per photo), so only signed-in
+// Game Night+ (Pro) users may use it. The app sends the user's Firebase ID token.
+// We read entitlements/{uid} from the database *with that token*: Firebase itself
+// verifies the token's signature, and the database rules only let a user read their
+// own entitlement. So a forged token, or someone else's uid, gets refused by Firebase.
+// The database URL is public (already in index.html); an env var can override it.
+const FIREBASE_DB_URL =
+  process.env.FIREBASE_DB_URL || "https://mexican-train-24ffd-default-rtdb.firebaseio.com";
+
+const MAX_IMAGE_BASE64_CHARS = 5_500_000; // ~4 MB image
+const ALLOWED_MIME = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+const RATE_LIMIT_PER_HOUR = 30; // per user, per warm function instance (best effort)
+const recentCalls = new Map(); // uid -> [timestamps]
+
+function json(statusCode, body) {
+  return { statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+// Reads the uid claimed by the token (not trusted on its own; see isPro).
+function uidFromToken(idToken) {
+  try {
+    const payload = JSON.parse(Buffer.from(idToken.split(".")[1], "base64url").toString("utf8"));
+    return typeof payload.user_id === "string" ? payload.user_id : payload.sub || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function isPro(uid, idToken) {
+  const r = await fetch(
+    `${FIREBASE_DB_URL}/entitlements/${encodeURIComponent(uid)}.json?auth=${encodeURIComponent(idToken)}`
+  );
+  if (!r.ok) return false;
+  const data = await r.json();
+  return data?.pro === true;
+}
+
+function rateLimited(uid) {
+  const now = Date.now();
+  const calls = (recentCalls.get(uid) || []).filter((t) => now - t < 3600_000);
+  if (calls.length >= RATE_LIMIT_PER_HOUR) return true;
+  calls.push(now);
+  recentCalls.set(uid, calls);
+  return false;
+}
+
 exports.handler = async function (event) {
   if (event.httpMethod !== "POST") {
-    return {
-      statusCode: 405,
-      body: JSON.stringify({ error: "Method not allowed" }),
-    };
+    return json(405, { error: "Method not allowed" });
   }
 
   try {
+    const authHeader = event.headers?.authorization || event.headers?.Authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!idToken) return json(401, { error: "Sign-in required" });
+
+    const uid = uidFromToken(idToken);
+    if (!uid || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return json(401, { error: "Sign-in expired, please refresh" });
+    if (!(await isPro(uid, idToken))) return json(403, { error: "Camera AI is a Game Night+ feature" });
+    if (rateLimited(uid)) return json(429, { error: "Too many photos, try again later" });
+
+    if ((event.body || "").length > MAX_IMAGE_BASE64_CHARS + 1000) {
+      return json(413, { error: "Photo too large" });
+    }
     const { imageData, mimeType } = JSON.parse(event.body);
+    if (typeof imageData !== "string" || !imageData || imageData.length > MAX_IMAGE_BASE64_CHARS) {
+      return json(400, { error: "Missing or oversized photo" });
+    }
+    if (!ALLOWED_MIME.includes(String(mimeType).toLowerCase())) {
+      return json(400, { error: "Unsupported image type" });
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
-      return {
-        statusCode: 500,
-        body: JSON.stringify({ error: "Missing API key" }),
-      };
+      return json(500, { error: "Missing API key" });
     }
 
     // --- Configuration ---
@@ -82,6 +142,10 @@ TOTAL: <number>`;
     const debugInfo = [];
 
     for (let i = 0; i < results.length; i++) {
+      if (results[i]?.error) {
+        // Gemini rejected the call (bad/expired key, quota, retired model...). Log it so it shows in Netlify function logs.
+        console.error(`Gemini pass ${i + 1} error:`, JSON.stringify(results[i].error));
+      }
       const parsed = parseGeminiResponse(results[i]);
       debugInfo.push({
         pass: i + 1,
@@ -100,9 +164,10 @@ TOTAL: <number>`;
       return {
         statusCode: 422,
         body: JSON.stringify({
-          error: "Could not parse count from any pass",
-          debug: debugInfo,
-        }),
+        error: results.some((r) => r?.error)
+          ? "Pip counter service unavailable"
+          : "Could not parse count from any pass",
+      }),
       };
     }
 
@@ -123,7 +188,7 @@ TOTAL: <number>`;
   } catch (err) {
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: err.message }),
+      body: JSON.stringify({ error: "Server error" }),
     };
   }
 };
