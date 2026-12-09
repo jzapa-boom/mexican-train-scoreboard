@@ -34,11 +34,10 @@
   }
 
   // Pip size depends on how close the photo was taken, and Hough only looks for
-  // pips 10-25px wide. So we count at several working sizes. Among sizes that find
-  // close to the most pips, we keep the one whose pips are nearest 14px radius,
-  // the size the prototype was tuned at (very large sizes pick up wood grain).
-  var TARGET_HEIGHTS = [2400, 1600, 1100, 750, 500, 350];
-  var IDEAL_RADIUS = 14;
+  // pips 10-25px wide. So we count at many working sizes. Sizes that are wrong for
+  // the photo find far fewer pips; among the sizes that find close to the most, we
+  // take the middle count, so one size that misses or adds a pip doesn't decide it.
+  var TARGET_HEIGHTS = [2400, 2000, 1600, 1300, 1100, 900, 750, 600, 500, 400, 330];
   function countPips(cv, rgba) {
     var runs = [], max = 0;
     for (var i = 0; i < TARGET_HEIGHTS.length; i++) {
@@ -48,12 +47,13 @@
       runs.push(r);
       if (r.count > max) max = r.count;
     }
-    var best = null;
-    runs.forEach(function (r) {
-      if (r.count < max * 0.8) return;
-      if (!best || Math.abs(r.radius - IDEAL_RADIUS) < Math.abs(best.radius - IDEAL_RADIUS)) best = r;
-    });
-    return best || { count: 0, pips: [] };
+    var near = runs.filter(function (r) { return r.count >= max * 0.8; });
+    // Prefer sizes where pips come out mid-range (11-17px). Very large working
+    // sizes pick up wood grain; very small ones merge pips.
+    var mid = near.filter(function (r) { return r.radius >= 11 && r.radius <= 17; });
+    var good = (mid.length ? mid : near).sort(function (a, b) { return a.count - b.count; });
+    if (!good.length) return { count: 0, pips: [] };
+    return good[good.length >> 1]; // middle (upper middle when even)
   }
 
   function medianR(p) { if (!p.length) return 0; var a = p.map(function (x) { return x[2]; }).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
