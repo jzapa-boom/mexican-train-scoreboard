@@ -58,6 +58,7 @@ window.onerror=function(msg,src,line,col,err){
 <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
+<script src="/js/pip-counter.js"></script>
 
 <!-- Firebase -->
 <script type="module">
@@ -984,24 +985,9 @@ function App(){
     if(!file) return;
     setCameraLoading(true);setCameraError(null);setCameraScore(null);
     try{
-      const base64=await new Promise((res,rej)=>{
-        const r=new FileReader();
-        r.onload=()=>res(r.result.split(",")[1]);
-        r.onerror=rej;
-        r.readAsDataURL(file);
-      });
-      const authUser=fb().auth.currentUser;
-      if(!authUser) throw new Error("not signed in, please refresh");
-      const idToken=await authUser.getIdToken();
-      const resp=await fetch("/.netlify/functions/analyze-pips",{
-        method:"POST",
-        headers:{"Content-Type":"application/json","Authorization":"Bearer "+idToken},
-        body:JSON.stringify({imageData:base64,mimeType:file.type}),
-      });
-      const data=await resp.json();
-      if(!resp.ok) throw new Error(data.error||"bad");
-      const n=parseInt(data.count??"");
-      if(isNaN(n)) throw new Error("bad");
+      // Counted on the phone with OpenCV (no AI, no server, no per-photo cost).
+      const n=await window.PipCounter.countFromFile(file);
+      if(typeof n!=="number"||isNaN(n)) throw new Error("try a clearer photo");
       setCameraScore(n);
     }catch(err){
       console.error('Pip count failed:', err);
@@ -1535,8 +1521,8 @@ function App(){
         </div>
         <ColorBar colors={skin.bar}/>
         <div style={{display:"flex",margin:"12px 12px 0",background:"#fff",borderRadius:14,padding:4,boxShadow:"0 2px 10px rgba(0,0,0,0.06)"}}>
-          {[["Tap Tiles",false],["Camera AI",true]].map(([label,cam])=>(
-            <button key={label} onClick={()=>{setCameraMode(cam);if(!cam)setCameraScore(null);}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
+          {[["Tap Tiles",false],["Camera",true]].map(([label,cam])=>(
+            <button key={label} onClick={()=>{setCameraMode(cam);if(!cam)setCameraScore(null);else if(window.PipCounter)window.PipCounter.preload().catch(()=>{});}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
               {cam?<IconCamera size={18} color={cameraMode===cam?"#fff":C.muted}/>:<IconFinger size={18} color={cameraMode===cam?"#fff":C.muted}/>}
               {label}
             </button>
@@ -1548,8 +1534,8 @@ function App(){
               <>
                 <div style={{width:64,height:64,borderRadius:16,background:`${C.gold}18`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 12px"}}><IconCamera size={36} color={C.gold}/></div>
                 <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif"}}>★ Game Night+ feature</span>
-                <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:C.dark,marginTop:10,marginBottom:6}}>AI Pip Counting</div>
-                <div style={{fontSize:13,color:C.muted,marginBottom:18,lineHeight:1.55}}>Point your camera at your remaining tiles and let AI count the pips instantly. Available with Game Night+.</div>
+                <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:C.dark,marginTop:10,marginBottom:6}}>Camera Pip Counting</div>
+                <div style={{fontSize:13,color:C.muted,marginBottom:18,lineHeight:1.55}}>Point your camera at your remaining tiles and let the app count the pips instantly. Available with Game Night+.</div>
                 <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · $3.99</button>
                 <button onClick={()=>setCameraMode(false)} style={{background:"none",border:`1.5px solid ${C.muted}44`,color:C.muted,borderRadius:50,padding:"11px",width:"100%",fontSize:14,fontWeight:700,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Use manual counting instead</button>
               </>
@@ -1557,7 +1543,7 @@ function App(){
               <>
                 <div style={{display:"flex",justifyContent:"center",marginBottom:8}}><IconCamera size={48} color={C.teal}/></div>
                 <div style={{fontWeight:800,color:C.dark,marginBottom:6,fontSize:16}}>Photo your remaining tiles</div>
-                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>AI will count all the pips automatically</div>
+                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat in good light, face up. Pips are counted on your phone.</div>
                 <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{display:"none"}}/>
                 <button onClick={()=>fileRef.current.click()} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),width:"100%",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
                   <IconCamera size={20} color="#fff"/> Take Photo
@@ -1566,7 +1552,7 @@ function App(){
                 {cameraError&&<div style={{marginTop:12,color:C.coral,fontSize:13,fontWeight:700}}>{cameraError}</div>}
                 {cameraScore!==null&&(
                   <div style={{marginTop:14,padding:"14px 16px",background:`${C.lime}33`,borderRadius:14}}>
-                    <div style={{fontSize:11,color:C.muted,fontWeight:800,textTransform:"uppercase",letterSpacing:1}}>AI Counted</div>
+                    <div style={{fontSize:11,color:C.muted,fontWeight:800,textTransform:"uppercase",letterSpacing:1}}>Counted</div>
                     <div style={{fontFamily:"'Fredoka One',cursive",fontSize:56,color:C.teal,lineHeight:1}}>{cameraScore}</div>
                     <div style={{fontSize:12,color:C.muted}}>pips total</div>
                   </div>
@@ -1672,7 +1658,7 @@ function App(){
               <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:"#fff",marginTop:10,marginBottom:4}}>Save this game forever</div>
               <div style={{fontSize:13,color:"rgba(255,255,255,0.6)",marginBottom:14,lineHeight:1.5}}>Upgrade to keep your history, stats and squads.</div>
               <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:14}}>
-                {["Full game history & stats","AI pip counting with camera"].map(f=>(
+                {["Full game history & stats","Camera pip counting"].map(f=>(
                   <div key={f} style={{display:"flex",alignItems:"center",gap:8}}>
                     <div style={{width:20,height:20,borderRadius:"50%",background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:11}}>✓</div>
                     <span style={{fontSize:13,color:"rgba(255,255,255,0.8)",fontWeight:600,textAlign:"left"}}>{f}</span>
@@ -2563,7 +2549,7 @@ function App(){
 
   // ── UPGRADE ────────────────────────────────────────────────────────────────
   if(screen==="upgrade"){
-    const features=["Full game history & stats","Squads synced to your account","AI pip counting with camera","Recover your profile on any device"];
+    const features=["Full game history & stats","Squads synced to your account","Camera pip counting","Recover your profile on any device"];
     return(
       <Screen style={{background:C.bg}}>
         <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
@@ -2815,7 +2801,7 @@ function App(){
     const tips=[
       {title:"Starting a game",text:"Tap 'New Game', set up your players and domino set, then share the 4-letter code so others can join from their own phone."},
       {title:"Scoring your tiles",text:"At the end of each round, tap SCORE to count your remaining tiles. Tap each tile value to add it — tap again to increase count. Blank tiles count as 50 points."},
-      {title:"Camera AI scoring",text:"Switch to the Camera tab in the scoring screen and take a photo of your remaining tiles. AI will count the pips automatically. Works best with good lighting."},
+      {title:"Camera scoring",text:"Switch to the Camera tab in the scoring screen and take a photo of your remaining tiles. The app counts the pips on your phone. Works best with tiles flat, face up, in good light."},
       {title:"Host scoring",text:"The host can score on behalf of players who can't reach their phone. Players can toggle this permission when they join, or tap 'Host: on/off' on the scorecard."},
       {title:"Invite more players",text:"During a game, tap the INVITE pill in the scorecard header to share a link. Anyone who opens it lands directly on the join screen with your code pre-filled."},
       {title:"Themes",text:"Go to Settings in the menu to change your theme. Game Night+ members unlock Día de los Muertos, Neon Night, and Tropical themes."},
