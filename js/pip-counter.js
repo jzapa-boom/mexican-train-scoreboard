@@ -33,7 +33,32 @@
     return m;
   }
 
+  // Pip size depends on how close the photo was taken, and Hough only looks for
+  // pips 10-25px wide. So we count at several working sizes. Among sizes that find
+  // close to the most pips, we keep the one whose pips are nearest 14px radius,
+  // the size the prototype was tuned at (very large sizes pick up wood grain).
+  var TARGET_HEIGHTS = [2400, 1600, 1100, 750, 500, 350];
+  var IDEAL_RADIUS = 14;
   function countPips(cv, rgba) {
+    var runs = [], max = 0;
+    for (var i = 0; i < TARGET_HEIGHTS.length; i++) {
+      var r = countAtHeight(cv, rgba, TARGET_HEIGHTS[i]);
+      r.height = TARGET_HEIGHTS[i];
+      r.radius = medianR(r.pips);
+      runs.push(r);
+      if (r.count > max) max = r.count;
+    }
+    var best = null;
+    runs.forEach(function (r) {
+      if (r.count < max * 0.8) return;
+      if (!best || Math.abs(r.radius - IDEAL_RADIUS) < Math.abs(best.radius - IDEAL_RADIUS)) best = r;
+    });
+    return best || { count: 0, pips: [] };
+  }
+
+  function medianR(p) { if (!p.length) return 0; var a = p.map(function (x) { return x[2]; }).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
+
+  function countAtHeight(cv, rgba, TARGET_H) {
     var mats = [];
     function track(m) { mats.push(m); return m; }
     try {
