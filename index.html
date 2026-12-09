@@ -64,7 +64,7 @@ window.onerror=function(msg,src,line,col,err){
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getDatabase, ref, set, get, onValue, update, increment, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-  import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged, isSignInWithEmailLink, sendSignInLinkToEmail, signInWithEmailLink, EmailAuthProvider, linkWithCredential } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyC9KM7AL-fU-4m3jgCNozJw9nJfo3R6ZfE",
@@ -80,17 +80,80 @@ window.onerror=function(msg,src,line,col,err){
   const db = getDatabase(fbApp);
   const auth = getAuth(fbApp);
 
-  // Sign in anonymously BEFORE exposing fb — guarantees auth.currentUser
+  // Wait for the saved session first: signInAnonymously would replace an email-signed-in user.
+  try { await auth.authStateReady(); } catch(e) { console.warn("authStateReady failed:", e); }
+
+  // Returning from a Game Night+ email sign-in link (sent by sendEmailLink below).
+  // Anonymous user on this phone -> link the email to it (same account, nothing moves).
+  // Email already belongs to another account (e.g. a second phone) -> sign in to that one,
+  // copy this phone's profile over if that account has none, and remember this phone's
+  // token so the server can move a purchase made here.
+  window.__emailLinkResult = null;
+  if (isSignInWithEmailLink(auth, window.location.href)) {
+    const href = window.location.href;
+    let email = localStorage.getItem("mxt-email-for-signin");
+    if (!email) email = window.prompt("To finish signing in, type the email you used:");
+    const result = { ok:false, email };
+    try {
+      if (!email) throw Object.assign(new Error("No email"), { code: "no-email" });
+      const prev = auth.currentUser;
+      if (prev && prev.isAnonymous) {
+        result.prevUid = prev.uid;
+        try { result.prevIdToken = await prev.getIdToken(); } catch(e) {}
+        try {
+          await linkWithCredential(prev, EmailAuthProvider.credentialWithLink(email, href));
+        } catch (e) {
+          if (!["auth/email-already-in-use","auth/credential-already-in-use","auth/provider-already-linked"].includes(e.code)) throw e;
+          await signInWithEmailLink(auth, email, href);
+          result.switched = true;
+        }
+      } else {
+        await signInWithEmailLink(auth, email, href);
+        result.switched = !!prev && prev.uid !== auth.currentUser.uid;
+        if (prev) result.prevUid = prev.uid;
+      }
+      result.ok = true;
+      localStorage.removeItem("mxt-email-for-signin");
+      if (result.switched && result.prevUid) {
+        try {
+          const mine = await get(ref(db, `profiles/${auth.currentUser.uid}`));
+          if (!mine.exists()) {
+            const old = await get(ref(db, `profiles/${result.prevUid}`));
+            if (old.exists()) await set(ref(db, `profiles/${auth.currentUser.uid}`), old.val());
+          }
+        } catch(e) { console.warn("Profile copy failed:", e); }
+      }
+    } catch (e) {
+      console.warn("Email link sign-in failed:", e.code, e.message);
+      result.error = e.code === "auth/invalid-action-code" || e.code === "auth/expired-action-code"
+        ? "That sign-in link was already used or has expired. Send yourself a new one."
+        : e.code === "auth/invalid-email" ? "That email doesn't match the one the link was sent to."
+        : e.code === "no-email" ? "Sign-in cancelled." : "Sign-in didn't work. Try sending a new link.";
+    }
+    window.__emailLinkResult = result;
+    // Drop the one-time code from the address bar.
+    window.history.replaceState({}, "", window.location.pathname);
+  }
+
+  // Make sure there is a user before exposing fb — guarantees auth.currentUser
   // is populated by the time React mounts. Catches Safari ITP and network failures.
-  try {
-    await signInAnonymously(auth);
-  } catch(e) {
-    console.warn("Anonymous auth failed at init:", e.code, e.message);
-    // App will still mount — createGame will surface the real error
+  if (!auth.currentUser) {
+    try {
+      await signInAnonymously(auth);
+    } catch(e) {
+      console.warn("Anonymous auth failed at init:", e.code, e.message);
+      // App will still mount — createGame will surface the real error
+    }
+  }
+
+  // Send a sign-in link (for saving Game Night+ to an email, or restoring it on another phone).
+  async function sendEmailLink(email) {
+    await sendSignInLinkToEmail(auth, email, { url: window.location.origin + "/", handleCodeInApp: true });
+    localStorage.setItem("mxt-email-for-signin", email);
   }
 
   // Expose to global so the Babel script can access
-  window.__fb = { ref, set, get, onValue, update, increment, runTransaction, db, auth, signInAnonymously, onAuthStateChanged };
+  window.__fb = { ref, set, get, onValue, update, increment, runTransaction, db, auth, signInAnonymously, onAuthStateChanged, sendEmailLink };
 
   // Signal ready (auth already attempted — either succeeded or failed gracefully)
   window.__fbReady = true;
@@ -489,6 +552,22 @@ function fb(){
   return f;
 }
 
+// Game Night+ price shown in the app. Keep in step with the Stripe price
+// (STRIPE_PRICE_ID, or PRICE_CENTS which defaults to 499) set in Netlify.
+const GNP_PRICE = "$4.99";
+
+// Call one of our Netlify functions as the signed-in Firebase user.
+async function callFn(name, body){
+  const u = fb().auth.currentUser;
+  if(!u) throw new Error("Not signed in — please refresh the page.");
+  const token = await u.getIdToken();
+  const res = await fetch(`/.netlify/functions/${name}`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(body||{})});
+  let data = {};
+  try{ data = await res.json(); }catch(e){}
+  if(!res.ok) throw new Error(data.error||`Something went wrong (${res.status}). Please try again.`);
+  return data;
+}
+
 function App(){
   const [screen,setScreen]           = useState("splash");
 
@@ -568,6 +647,12 @@ function App(){
   const [newPlayerName,setNewPlayerName] = useState("");
   const [scoringFor,setScoringFor]     = useState("");
   const [pendingClaimGame,setPendingClaimGame] = useState(null);
+  // Game Night+ purchase / email sign-in
+  const [checkoutBusy,setCheckoutBusy] = useState(false);
+  const [accountMsg,setAccountMsg]     = useState(null); // {text, tone:'good'|'bad'}
+  const [accountEmail,setAccountEmail] = useState("");
+  const [emailSentTo,setEmailSentTo]   = useState(null);
+  const [emailBusy,setEmailBusy]       = useState(false);
   const fileRef = useRef();
   const photoRef = useRef();
   const recapRef = useRef();
@@ -660,6 +745,70 @@ function App(){
     },err=>{console.warn('Entitlement read failed:',err);setIsPro(false);});
     return()=>unsub();
   },[currentUser]);
+
+  // Back from Stripe Checkout (?checkout=success&session_id=...) or from an email sign-in link.
+  const purchaseHandled = useRef(false);
+  useEffect(()=>{
+    if(!currentUser||purchaseHandled.current) return;
+    purchaseHandled.current=true;
+    const params=new URLSearchParams(window.location.search);
+    const checkout=params.get('checkout');
+    if(checkout){
+      window.history.replaceState({},'',window.location.pathname);
+      setUpgradeFrom('splash');
+      navigate('upgrade');
+      if(checkout==='success'&&params.get('session_id')){
+        setAccountMsg({text:"Confirming your purchase…",tone:'good'});
+        callFn('confirm-checkout',{sessionId:params.get('session_id')})
+          .then(r=>{
+            if(r.pro){
+              setAccountMsg({text:"Welcome, Founding Player! Game Night+ is on. 🎉",tone:'good'});
+              if(r.email) setAccountEmail(r.email);
+            } else setAccountMsg({text:"Your payment is still processing. Game Night+ turns on as soon as it clears.",tone:'good'});
+          })
+          .catch(e=>setAccountMsg({text:e.message,tone:'bad'}));
+      }
+      return;
+    }
+    const link=window.__emailLinkResult;
+    if(link){
+      window.__emailLinkResult=null;
+      setUpgradeFrom('splash');
+      navigate('upgrade');
+      if(!link.ok){ setAccountMsg({text:link.error,tone:'bad'}); return; }
+      setAccountMsg({text:`Signed in as ${link.email}.`,tone:'good'});
+      callFn('restore-purchase',link.switched&&link.prevIdToken?{prevIdToken:link.prevIdToken}:{})
+        .then(r=>{ if(r.pro) setAccountMsg({text:`Signed in as ${link.email}. Game Night+ is on this phone. 🎉`,tone:'good'}); })
+        .catch(e=>console.warn('Restore failed:',e));
+    }
+  },[currentUser]);
+
+  async function startCheckout(){
+    if(checkoutBusy) return;
+    setCheckoutBusy(true);
+    try{
+      const {url}=await callFn('create-checkout');
+      window.location.href=url;
+    }catch(e){
+      alert(e.message);
+      setCheckoutBusy(false);
+    }
+  }
+
+  async function sendSignInLink(){
+    const email=accountEmail.trim();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ setAccountMsg({text:"Please type a valid email.",tone:'bad'}); return; }
+    setEmailBusy(true);
+    try{
+      await fb().sendEmailLink(email);
+      setEmailSentTo(email);
+      setAccountMsg(null);
+    }catch(e){
+      console.warn('sendSignInLink failed:',e);
+      setAccountMsg({text:"Couldn't send the link. Check the email and try again.",tone:'bad'});
+    }
+    setEmailBusy(false);
+  }
 
   // Derived
   const startPip     = gameData?.startPip??12;
@@ -1536,7 +1685,7 @@ function App(){
                 <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif"}}>★ Game Night+ feature</span>
                 <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:C.dark,marginTop:10,marginBottom:6}}>Camera Pip Counting</div>
                 <div style={{fontSize:13,color:C.muted,marginBottom:18,lineHeight:1.55}}>Point your camera at your remaining tiles and let the app count the pips instantly. Available with Game Night+.</div>
-                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · $3.99</button>
+                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · {GNP_PRICE}</button>
                 <button onClick={()=>setCameraMode(false)} style={{background:"none",border:`1.5px solid ${C.muted}44`,color:C.muted,borderRadius:50,padding:"11px",width:"100%",fontSize:14,fontWeight:700,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Use manual counting instead</button>
               </>
             ):(
@@ -1665,7 +1814,7 @@ function App(){
                   </div>
                 ))}
               </div>
-              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:C.gold,lineHeight:1}}>$3.99</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:C.gold,lineHeight:1}}>{GNP_PRICE}</div>
               <div style={{fontSize:11,color:"rgba(255,255,255,0.4)",marginBottom:12}}>one-time · no subscription</div>
               <button onClick={()=>{setPendingClaimGame(gameCode);setUpgradeFrom('gameover');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900}}>Upgrade to Game Night+</button>
               <button onClick={()=>{}} style={{background:"none",border:"none",color:"rgba(255,255,255,0.35)",fontSize:13,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginTop:10,padding:"4px"}}>No thanks, skip for now</button>
@@ -2558,12 +2707,15 @@ function App(){
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
             <span style={{background:"rgba(255,255,255,0.25)",color:"#fff",borderRadius:50,padding:"4px 14px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif",letterSpacing:0.5}}>Game Night+</span>
           </div>
-          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>Save every game night forever</div>
-          <div style={{color:"rgba(255,255,255,0.85)",fontSize:13,marginTop:4,lineHeight:1.5}}>Upgrade once. Keep your history, stats and squads on any device.</div>
+          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>{isPro?"You're a Founding Player":"Save every game night forever"}</div>
+          <div style={{color:"rgba(255,255,255,0.85)",fontSize:13,marginTop:4,lineHeight:1.5}}>{isPro?"Thanks for supporting Game Night+. Everything below is unlocked.":"Upgrade once. Keep your history, stats and squads on any device."}</div>
           <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"absolute",top:14,right:14}}/>
         </div>
         <ColorBar colors={skin.bar}/>
         <div style={{padding:"16px 14px",paddingBottom:"calc(24px + env(safe-area-inset-bottom))"}}>
+          {accountMsg&&(
+            <div style={{background:accountMsg.tone==='bad'?"#fdecea":"#fff8e8",border:`1px solid ${accountMsg.tone==='bad'?"#f5c2bd":"#FFD670"}`,color:accountMsg.tone==='bad'?"#a33":"#8a5a00",borderRadius:14,padding:"12px 14px",fontSize:14,fontWeight:700,marginBottom:14,lineHeight:1.4}}>{accountMsg.text}</div>
+          )}
           <div style={{background:"#fff",borderRadius:18,overflow:"hidden",boxShadow:"0 2px 12px rgba(0,0,0,0.06)",marginBottom:16}}>
             {features.map((f,i)=>(
               <div key={f} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 16px",borderBottom:i<features.length-1?"1px solid #f0f0f0":"none"}}>
@@ -2572,12 +2724,38 @@ function App(){
               </div>
             ))}
           </div>
-          <div style={{textAlign:"center",marginBottom:20}}>
-            <div style={{fontFamily:"'Fredoka One',cursive",fontSize:52,color:"#c07800",lineHeight:1}}>$3.99</div>
-            <div style={{color:C.muted,fontSize:13,marginTop:2}}>one-time · no subscription</div>
-          </div>
-          <button onClick={()=>alert("Coming soon — payment integration in progress.")} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)"}}>Upgrade to Game Night+</button>
-          <button onClick={()=>goBack()} style={{display:"block",width:"100%",background:"none",border:"none",color:C.muted,fontSize:14,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",padding:"14px 8px",textAlign:"center"}}>No thanks</button>
+          {!isPro&&<>
+            <div style={{textAlign:"center",marginBottom:20}}>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:52,color:"#c07800",lineHeight:1}}>{GNP_PRICE}</div>
+              <div style={{color:C.muted,fontSize:13,marginTop:2}}>one-time · no subscription</div>
+            </div>
+            <button onClick={startCheckout} disabled={checkoutBusy} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)",opacity:checkoutBusy?0.7:1}}>{checkoutBusy?"Opening secure checkout…":"Upgrade to Game Night+"}</button>
+            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe</div>
+            <button onClick={()=>goBack()} style={{display:"block",width:"100%",background:"none",border:"none",color:C.muted,fontSize:14,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",padding:"14px 8px",textAlign:"center"}}>No thanks</button>
+          </>}
+          {/* Email account: save Pro to an email (buyers) or restore it on another phone */}
+          {(()=>{
+            const signedInEmail=currentUser&&!currentUser.isAnonymous?currentUser.email:null;
+            if(signedInEmail) return(
+              <div style={{background:"#fff",borderRadius:18,padding:"14px 16px",boxShadow:"0 2px 12px rgba(0,0,0,0.06)",marginTop:8,fontSize:13,color:C.dark,lineHeight:1.5}}>
+                Signed in as <b>{signedInEmail}</b>.{isPro?" To use Game Night+ on another phone, open this page there and restore with this email.":""}
+              </div>
+            );
+            return(
+              <div style={{background:"#fff",borderRadius:18,padding:"16px",boxShadow:"0 2px 12px rgba(0,0,0,0.06)",marginTop:8}}>
+                <div style={{fontWeight:900,fontSize:15,color:C.dark,marginBottom:4}}>{isPro?"Use it on your other phones":"Already bought Game Night+?"}</div>
+                <div style={{fontSize:13,color:C.muted,marginBottom:10,lineHeight:1.5}}>{isPro?"Save your purchase to your email. Then sign in with that email on any phone.":"Restore it with the email you used to pay."}</div>
+                {emailSentTo
+                  ?<div style={{fontSize:13,color:"#8a5a00",fontWeight:700,lineHeight:1.5}}>Check your inbox at {emailSentTo} and tap the link on this phone. <button onClick={()=>setEmailSentTo(null)} style={{background:"none",border:"none",color:C.muted,textDecoration:"underline",cursor:"pointer",fontSize:12,padding:0}}>Use another email</button></div>
+                  :<div style={{display:"flex",gap:8}}>
+                    <input type="email" inputMode="email" autoComplete="email" placeholder="you@email.com" value={accountEmail} onChange={e=>setAccountEmail(e.target.value)}
+                      style={{flex:1,minWidth:0,padding:"12px 14px",borderRadius:12,border:"1.5px solid #e5e5e5",fontSize:16,fontFamily:"'Nunito',sans-serif"}}/>
+                    <button onClick={sendSignInLink} disabled={emailBusy} style={{padding:"0 16px",borderRadius:12,border:"none",background:"#c07800",color:"#fff",fontWeight:900,fontSize:14,fontFamily:"'Nunito',sans-serif",cursor:"pointer",opacity:emailBusy?0.7:1}}>{emailBusy?"Sending…":"Email me a link"}</button>
+                  </div>
+                }
+              </div>
+            );
+          })()}
         </div>
       </Screen>
     );

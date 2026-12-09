@@ -1,0 +1,13 @@
+{
+  "name": "mexican-train-scoreboard",
+  "private": true,
+  "description": "Netlify functions for Game Night+ payments. The app itself is index.html (no build step).",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "firebase-admin": "^14.6.0",
+    "stripe": "^23.3.0"
+  }
+}
