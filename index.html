@@ -552,9 +552,9 @@ function fb(){
   return f;
 }
 
-// Game Night+ price shown in the app. Keep in step with the Stripe price
-// (STRIPE_PRICE_ID, or PRICE_CENTS which defaults to 499) set in Netlify.
-const GNP_PRICE = "$4.99";
+// Game Night+ price shown before the server answers. The real price comes from
+// the price function: $4.99 Founding Player for the first 200 buyers, then $7.99.
+const GNP_PRICE_DEFAULT = { tier:"founder", label:"$4.99", founderSpotsLeft:null };
 
 // Call one of our Netlify functions as the signed-in Firebase user.
 async function callFn(name, body){
@@ -653,6 +653,10 @@ function App(){
   const [accountEmail,setAccountEmail] = useState("");
   const [emailSentTo,setEmailSentTo]   = useState(null);
   const [emailBusy,setEmailBusy]       = useState(false);
+  const [gnpPrice,setGnpPrice]         = useState(GNP_PRICE_DEFAULT);
+  useEffect(()=>{
+    fetch('/.netlify/functions/price').then(r=>r.ok?r.json():null).then(p=>{ if(p&&p.label) setGnpPrice(p); }).catch(()=>{});
+  },[]);
   const fileRef = useRef();
   const photoRef = useRef();
   const recapRef = useRef();
@@ -1685,7 +1689,7 @@ function App(){
                 <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif"}}>★ Game Night+ feature</span>
                 <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:C.dark,marginTop:10,marginBottom:6}}>Camera Pip Counting</div>
                 <div style={{fontSize:13,color:C.muted,marginBottom:18,lineHeight:1.55}}>Point your camera at your remaining tiles and let the app count the pips instantly. Available with Game Night+.</div>
-                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · {GNP_PRICE}</button>
+                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · {gnpPrice.label}</button>
                 <button onClick={()=>setCameraMode(false)} style={{background:"none",border:`1.5px solid ${C.muted}44`,color:C.muted,borderRadius:50,padding:"11px",width:"100%",fontSize:14,fontWeight:700,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Use manual counting instead</button>
               </>
             ):(
@@ -1814,7 +1818,7 @@ function App(){
                   </div>
                 ))}
               </div>
-              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:C.gold,lineHeight:1}}>{GNP_PRICE}</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:C.gold,lineHeight:1}}>{gnpPrice.label}</div>
               <div style={{fontSize:11,color:"rgba(255,255,255,0.4)",marginBottom:12}}>one-time · no subscription</div>
               <button onClick={()=>{setPendingClaimGame(gameCode);setUpgradeFrom('gameover');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900}}>Upgrade to Game Night+</button>
               <button onClick={()=>{}} style={{background:"none",border:"none",color:"rgba(255,255,255,0.35)",fontSize:13,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginTop:10,padding:"4px"}}>No thanks, skip for now</button>
@@ -2726,8 +2730,9 @@ function App(){
           </div>
           {!isPro&&<>
             <div style={{textAlign:"center",marginBottom:20}}>
-              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:52,color:"#c07800",lineHeight:1}}>{GNP_PRICE}</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:52,color:"#c07800",lineHeight:1}}>{gnpPrice.label}</div>
               <div style={{color:C.muted,fontSize:13,marginTop:2}}>one-time · no subscription</div>
+              {gnpPrice.tier==='founder'&&<div style={{display:"inline-block",marginTop:8,background:"#fff8e8",border:"1px solid #FFD670",color:"#8a5a00",borderRadius:50,padding:"4px 12px",fontSize:12,fontWeight:800}}>⭐ Founding Player price{gnpPrice.founderSpotsLeft!=null?` · ${gnpPrice.founderSpotsLeft} spots left`:""} · then $7.99</div>}
             </div>
             <button onClick={startCheckout} disabled={checkoutBusy} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)",opacity:checkoutBusy?0.7:1}}>{checkoutBusy?"Opening secure checkout…":"Upgrade to Game Night+"}</button>
             <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe</div>

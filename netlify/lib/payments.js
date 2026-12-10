@@ -4,11 +4,16 @@
 // Env vars (Netlify > Site configuration > Environment variables):
 //   STRIPE_SECRET_KEY        required  sk_test_... (test mode) or sk_live_...
 //   FIREBASE_SERVICE_ACCOUNT required  the service-account JSON from Firebase (raw JSON or base64)
-//   STRIPE_PRICE_ID          optional  price_... ; if unset, PRICE_CENTS is charged as an inline price
-//   PRICE_CENTS              optional  default 499 ($4.99), used only when STRIPE_PRICE_ID is unset
+//   STRIPE_PRICE_ID_FOUNDER  optional  price_... for Founding Player ($4.99); else inline 499 cents
+//   STRIPE_PRICE_ID_STANDARD optional  price_... for the standard price ($7.99); else inline 799 cents
+//   FOUNDER_LIMIT            optional  default 200 Founding Player sales, then the standard price
+//   FOUNDERS_OPEN            optional  set to "false" to end Founding Player early (App Store launch)
 //   STRIPE_WEBHOOK_SECRET    optional  whsec_... ; enables the webhook (backup for closed tabs, refunds)
 
-const PRODUCT_NAME = "Game Night+ · Founding Player";
+const TIERS = {
+  founder:  { name: "Game Night+ · Founding Player", cents: 499, label: "$4.99", priceEnv: "STRIPE_PRICE_ID_FOUNDER" },
+  standard: { name: "Game Night+", cents: 799, label: "$7.99", priceEnv: "STRIPE_PRICE_ID_STANDARD" },
+};
 const APP_TAG = "mxt-gamenightplus";
 
 class HttpError extends Error {
@@ -62,14 +67,38 @@ function isPaid(session) {
   return session && session.status === "complete" && (session.payment_status === "paid" || session.payment_status === "no_payment_required");
 }
 
+// Founding Player is open until FOUNDER_LIMIT sales or FOUNDERS_OPEN=false.
+async function currentTier(db, env) {
+  if (String(env.FOUNDERS_OPEN || "").toLowerCase() === "false") return "standard";
+  const limit = parseInt(env.FOUNDER_LIMIT || "200", 10);
+  const sold = (await db.ref("meta/foundersSold").once("value")).val() || 0;
+  return sold < limit ? "founder" : "standard";
+}
+
 async function grant(db, uid, info) {
+  const before = (await db.ref(`entitlements/${uid}/pro`).once("value")).val();
+  const founder = info.tier === "founder";
   await db.ref(`entitlements/${uid}`).update({
     pro: true,
     source: "stripe",
+    tier: info.tier || null,
+    ...(founder ? { founder: true } : {}),
     sessionId: info.sessionId || null,
     email: info.email || null,
     grantedAt: Date.now(),
   });
+  // Count each new Founding Player once (confirm + webhook may both arrive).
+  if (founder && before !== true && info.countSale !== false) {
+    await db.ref("meta/foundersSold").transaction((n) => (n || 0) + 1);
+  }
+}
+
+// GET /.netlify/functions/price -> { tier, label, founderSpotsLeft }
+async function getPrice(event, { db, env }) {
+  const tier = await currentTier(db, env);
+  const limit = parseInt(env.FOUNDER_LIMIT || "200", 10);
+  const sold = (await db.ref("meta/foundersSold").once("value")).val() || 0;
+  return { tier, label: TIERS[tier].label, founderSpotsLeft: tier === "founder" ? Math.max(0, limit - sold) : 0 };
 }
 
 // POST /.netlify/functions/create-checkout  -> { url }
@@ -80,16 +109,18 @@ async function createCheckout(event, { stripe, auth, db, env }) {
   if (existing.val() === true) throw new HttpError(409, "You already have Game Night+.");
 
   const origin = siteOrigin(event, env);
-  const lineItem = env.STRIPE_PRICE_ID
-    ? { price: env.STRIPE_PRICE_ID, quantity: 1 }
-    : { quantity: 1, price_data: { currency: "usd", unit_amount: parseInt(env.PRICE_CENTS || "499", 10), product_data: { name: PRODUCT_NAME, description: "One-time unlock. Game history, stats, squads, camera pip counting, all themes." } } };
+  const tier = await currentTier(db, env);
+  const t = TIERS[tier];
+  const lineItem = env[t.priceEnv]
+    ? { price: env[t.priceEnv], quantity: 1 }
+    : { quantity: 1, price_data: { currency: "usd", unit_amount: t.cents, product_data: { name: t.name, description: "One-time unlock. Game history, stats, squads, camera pip counting, all themes." } } };
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     line_items: [lineItem],
     client_reference_id: user.uid,
-    metadata: { uid: user.uid, app: APP_TAG },
-    payment_intent_data: { metadata: { uid: user.uid, app: APP_TAG } },
+    metadata: { uid: user.uid, app: APP_TAG, tier },
+    payment_intent_data: { metadata: { uid: user.uid, app: APP_TAG, tier } },
     ...(user.email && user.email_verified ? { customer_email: user.email } : {}),
     customer_creation: "always",
     allow_promotion_codes: true,
@@ -110,8 +141,8 @@ async function confirmCheckout(event, { stripe, auth, db }) {
   if (session.client_reference_id !== user.uid) throw new HttpError(403, "This purchase belongs to another account");
   if (!isPaid(session)) return { pro: false, status: session.payment_status };
   const email = session.customer_details?.email || null;
-  await grant(db, user.uid, { sessionId: session.id, email });
-  return { pro: true, email };
+  await grant(db, user.uid, { sessionId: session.id, email, tier: session.metadata?.tier });
+  return { pro: true, email, tier: session.metadata?.tier || null };
 }
 
 // POST /.netlify/functions/stripe-webhook (Stripe calls this)
@@ -125,7 +156,7 @@ async function handleWebhook(event, { stripe, db, env }) {
   const obj = evt.data.object;
   if ((evt.type === "checkout.session.completed" || evt.type === "checkout.session.async_payment_succeeded")
       && obj.metadata?.app === APP_TAG && obj.client_reference_id && isPaid(obj)) {
-    await grant(db, obj.client_reference_id, { sessionId: obj.id, email: obj.customer_details?.email });
+    await grant(db, obj.client_reference_id, { sessionId: obj.id, email: obj.customer_details?.email, tier: obj.metadata?.tier });
     return { received: true, granted: obj.client_reference_id };
   }
   if (evt.type === "charge.refunded" && obj.refunded === true && obj.payment_intent) {
@@ -156,7 +187,7 @@ async function restorePurchase(event, { stripe, auth, db }) {
     if (prev && prev.uid !== user.uid) {
       const prevEnt = await db.ref(`entitlements/${prev.uid}`).once("value");
       if (prevEnt.val()?.pro === true) {
-        await grant(db, user.uid, { sessionId: prevEnt.val().sessionId, email: user.email || prevEnt.val().email });
+        await grant(db, user.uid, { sessionId: prevEnt.val().sessionId, email: user.email || prevEnt.val().email, tier: prevEnt.val().tier, countSale: false });
         // One purchase, one account: the old (abandoned) account gives up Pro.
         await db.ref(`entitlements/${prev.uid}`).update({ pro: false, movedTo: user.uid });
         return { pro: true, via: "account" };
@@ -168,7 +199,7 @@ async function restorePurchase(event, { stripe, auth, db }) {
   const list = await stripe.checkout.sessions.list({ customer_details: { email: user.email }, status: "complete", limit: 100 });
   const hit = (list.data || []).find((s) => s.metadata?.app === APP_TAG && isPaid(s));
   if (!hit) return { pro: false };
-  await grant(db, user.uid, { sessionId: hit.id, email: user.email });
+  await grant(db, user.uid, { sessionId: hit.id, email: user.email, tier: hit.metadata?.tier, countSale: false });
   return { pro: true, via: "email" };
 }
 
@@ -197,4 +228,4 @@ function makeHandler(fn) {
   return wrap((event) => fn(event, getDeps()));
 }
 
-module.exports = { createCheckout, confirmCheckout, handleWebhook, restorePurchase, makeHandler, wrap, HttpError, APP_TAG };
+module.exports = { createCheckout, confirmCheckout, handleWebhook, restorePurchase, getPrice, currentTier, makeHandler, wrap, HttpError, APP_TAG };

@@ -15,6 +15,11 @@ function fakeDb(init = {}) {
     ref(path) {
       return {
         async once() { const v = get(path); return { val: () => (v === undefined ? null : v) }; },
+        async transaction(fn) {
+          const keys = path.split("/"); let o = data;
+          for (const k of keys.slice(0, -1)) { o[k] = o[k] || {}; o = o[k]; }
+          o[keys[keys.length - 1]] = fn(o[keys[keys.length - 1]] ?? null);
+        },
         async update(obj) {
           const keys = path.split("/"); let o = data;
           for (const k of keys) { o[k] = o[k] || {}; o = o[k]; }
@@ -66,10 +71,11 @@ test("checkout: default $4.99 inline price, uid attached, redirect only to our s
   assert.equal(p.customer_email, undefined);
 });
 
-test("checkout: STRIPE_PRICE_ID wins, verified email prefilled", async () => {
+test("checkout: founder price ID wins, verified email prefilled", async () => {
   const stripe = fakeStripe();
-  await run(P.createCheckout, post(null, "tok:u1:a@b.com", { origin: env.URL }), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_PRICE_ID: "price_123" } });
-  assert.deepEqual(stripe.created[0].line_items[0], { price: "price_123", quantity: 1 });
+  await run(P.createCheckout, post(null, "tok:u1:a@b.com", { origin: env.URL }), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_PRICE_ID_FOUNDER: "price_f", STRIPE_PRICE_ID_STANDARD: "price_s" } });
+  assert.deepEqual(stripe.created[0].line_items[0], { price: "price_f", quantity: 1 });
+  assert.equal(stripe.created[0].metadata.tier, "founder");
   assert.equal(stripe.created[0].customer_email, "a@b.com");
 });
 
@@ -85,7 +91,7 @@ test("confirm: paid session grants Pro to its own uid only", async () => {
   assert.equal(r.status, 403);
   assert.equal(db.data.entitlements, undefined);
   r = await run(P.confirmCheckout, post({ sessionId: "cs_test_1" }, "tok:u1"), { stripe, auth: fakeAuth, db, env });
-  assert.deepEqual(r.body, { pro: true, email: "a@b.com" });
+  assert.deepEqual(r.body, { pro: true, email: "a@b.com", tier: null });
   assert.equal(db.data.entitlements.u1.pro, true);
 });
 
@@ -159,4 +165,33 @@ test("missing env: friendly 503", async () => {
   const r = await P.makeHandler(P.createCheckout)(post(null, "tok:u1"));
   process.env = saved;
   assert.equal(r.statusCode, 503);
+});
+
+test("tiers: founder until 200 sold, then $7.99; FOUNDERS_OPEN=false ends it early", async () => {
+  const e2 = { ...env, STRIPE_PRICE_ID_FOUNDER: "price_f", STRIPE_PRICE_ID_STANDARD: "price_s" };
+  let r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb({ meta: { foundersSold: 199 } }), env: e2 });
+  assert.deepEqual(r.body, { tier: "founder", label: "$4.99", founderSpotsLeft: 1 });
+  r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb({ meta: { foundersSold: 200 } }), env: e2 });
+  assert.deepEqual(r.body, { tier: "standard", label: "$7.99", founderSpotsLeft: 0 });
+  r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb(), env: { ...e2, FOUNDERS_OPEN: "false" } });
+  assert.equal(r.body.tier, "standard");
+  const stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb({ meta: { foundersSold: 200 } }), env: e2 });
+  assert.deepEqual(stripe.created[0].line_items[0], { price: "price_s", quantity: 1 });
+  const stripe2 = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe: stripe2, auth: fakeAuth, db: fakeDb({ meta: { foundersSold: 200 } }), env });
+  assert.equal(stripe2.created[0].line_items[0].price_data.unit_amount, 799);
+});
+
+test("founder sale counted once even if confirm and webhook both arrive; restores not counted", async () => {
+  const db = fakeDb();
+  const s = paid("cs_f", "u1", "a@b.com"); s.metadata.tier = "founder";
+  const stripe = fakeStripe({ cs_f: s });
+  await run(P.confirmCheckout, post({ sessionId: "cs_f" }, "tok:u1"), { stripe, auth: fakeAuth, db, env });
+  await run(P.handleWebhook, signed({ type: "checkout.session.completed", data: { object: s } }), { stripe, db, env });
+  assert.equal(db.data.meta.foundersSold, 1);
+  assert.equal(db.data.entitlements.u1.founder, true);
+  await run(P.restorePurchase, post({}, "tok:u2:a@b.com"), { stripe, auth: fakeAuth, db, env });
+  assert.equal(db.data.entitlements.u2.pro, true);
+  assert.equal(db.data.meta.foundersSold, 1);
 });

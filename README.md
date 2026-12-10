@@ -24,9 +24,12 @@ Netlify environment variables (all deploy contexts):
 | `STRIPE_SECRET_KEY` | yes | Stripe Dashboard > Developers > API keys > Secret key (`sk_test_...` while testing) |
 | `FIREBASE_SERVICE_ACCOUNT` | yes | Firebase console > Project settings > Service accounts > Generate new private key; paste the whole JSON file |
 | `STRIPE_WEBHOOK_SECRET` | before going live | Stripe > Developers > Webhooks > Add endpoint `https://<site>/.netlify/functions/stripe-webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`; copy the `whsec_...` |
-| `STRIPE_PRICE_ID` | optional | a Stripe `price_...`; without it the checkout charges `PRICE_CENTS` (default 499) |
+| `STRIPE_PRICE_ID_FOUNDER` | optional | `price_...` for the $4.99 Founding Player price (otherwise an inline $4.99) |
+| `STRIPE_PRICE_ID_STANDARD` | optional | `price_...` for the $7.99 standard price (otherwise an inline $7.99) |
+| `FOUNDER_LIMIT` | optional | Founding Player sales before switching to standard (default 200) |
+| `FOUNDERS_OPEN` | optional | set `false` to end Founding Player early (App Store launch) |
 
-Change the price shown in the app with `GNP_PRICE` in `index.html`.
+The app asks the `price` function which price is current; founder sales are counted at `meta/foundersSold`.
 
 Firebase console: Authentication > Sign-in method > Email/Password > turn on **Email link (passwordless sign-in)**,
 and make sure the site's domain is under Authentication > Settings > Authorized domains.
