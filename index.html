@@ -54,6 +54,90 @@ window.onerror=function(msg,src,line,col,err){
 };
 </script>
 
+<!-- Usage analytics (PostHog). Off until POSTHOG_KEY is set. See ANALYTICS.md. -->
+<script>
+(function(){
+  // Paste the PostHog "Project API key" (starts with phc_) here. It is a public key, safe in the page.
+  var POSTHOG_KEY  = "";
+  var POSTHOG_HOST = "https://us.i.posthog.com";
+
+  // Never send anything from local testing.
+  var isLocal = /^(localhost|127\.|192\.168\.)/.test(location.hostname) || location.protocol === "file:";
+  var enabled = !!POSTHOG_KEY && !isLocal;
+
+  // Keep the address free of game codes, checkout ids and sign-in links.
+  function cleanUrl(u){ try{ var x=new URL(u); return x.origin+x.pathname; }catch(e){ return ""; } }
+
+  // Returning use: days since this phone first opened the app, and how many visits.
+  var visits = 0, firstSeen = Date.now();
+  try{
+    visits = (parseInt(localStorage.getItem("mxt-visits")||"0",10)||0) + 1;
+    localStorage.setItem("mxt-visits", String(visits));
+    firstSeen = parseInt(localStorage.getItem("mxt-first-seen")||"0",10) || Date.now();
+    localStorage.setItem("mxt-first-seen", String(firstSeen));
+  }catch(e){}
+  var daysSinceFirst = Math.floor((Date.now()-firstSeen)/86400000);
+
+  // Official PostHog loader snippet (defines a stub that queues calls until the library loads).
+  if(enabled){
+  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset get_distinct_id identify alias set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+
+  window.posthog.init(POSTHOG_KEY, {
+    api_host: POSTHOG_HOST,
+    persistence: "localStorage",     // no cookies; a random id per phone, so we can see returning use
+    autocapture: false,              // only the events we name; never clicks or typed text
+    capture_pageview: false,         // we send app_opened ourselves
+    capture_pageleave: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    person_profiles: "always",       // per-phone counts for funnels and retention; no names or emails
+    before_send: function(ev){
+      // Keep game codes, checkout ids and sign-in links out of analytics.
+      if(ev && ev.properties){
+        ["$current_url","$referrer","$initial_current_url","$initial_referrer"].forEach(function(k){
+          if(ev.properties[k]) ev.properties[k]=cleanUrl(ev.properties[k]);
+        });
+      }
+      return ev;
+    }
+  });
+  // Tag every event so Netlify deploy previews (name--site.netlify.app) can be filtered out.
+  window.posthog.register({ app_env: location.hostname.indexOf("--")!==-1 ? "preview" : "production" });
+  }
+
+  // window.mtTrack("event_name", {small, non-personal props}). Never pass player names or emails.
+  window.mtTrack = function(event, props){
+    if(!enabled) return;
+    try{ window.posthog.capture(event, props||{}); }catch(e){}
+  };
+
+  // Back from Stripe Checkout: Stripe returns buyers to /?checkout=success|cancel (Game Night+ payments).
+  // Read here, before the app tidies the address bar.
+  var checkout = new URLSearchParams(location.search).get("checkout");
+  // The app opens the Game Night+ screen by itself after checkout or an email sign-in link; that isn't a paywall view.
+  window.__mtSkipPaywallView = !!checkout || /[?&](oobCode|apiKey)=/.test(location.search);
+  if(checkout==="success") window.mtTrack("purchase_completed", {product:"game_night_plus"});
+  else if(checkout==="cancel") window.mtTrack("checkout_cancelled", {});
+
+  // Checkout starts: the app calls our create-checkout function just before sending the buyer to Stripe.
+  if(enabled && window.fetch){
+    var origFetch = window.fetch;
+    window.fetch = function(input){
+      try{ if(String((input && input.url) || input).indexOf("/.netlify/functions/create-checkout")!==-1) window.mtTrack("checkout_started", {}); }catch(e){}
+      return origFetch.apply(this, arguments);
+    };
+  }
+
+  var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  window.mtTrack("app_opened", {
+    visit_number: visits,
+    returning: visits > 1,
+    days_since_first_visit: daysSinceFirst,
+    installed_app: !!standalone
+  });
+})();
+</script>
+
 <!-- React + Babel -->
 <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
@@ -356,7 +440,7 @@ function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,skin,n
                  <div style={{fontSize:10,color:"#c07800",opacity:0.7,marginTop:2}}>Thanks for being here from the start 🚂</div>
                </div>
              </div>
-            :<button onClick={()=>{setUpgradeFrom(screen);onClose();setTimeout(()=>navigate("upgrade"),220);}} style={{width:"100%",padding:"10px",borderRadius:50,background:"linear-gradient(135deg,#c07800,#e8a020)",border:"none",color:"#fff",fontSize:12,fontWeight:900,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginBottom:6,touchAction:"manipulation"}}>
+            :<button onClick={()=>{setUpgradeFrom("menu_"+screen);onClose();setTimeout(()=>navigate("upgrade"),220);}} style={{width:"100%",padding:"10px",borderRadius:50,background:"linear-gradient(135deg,#c07800,#e8a020)",border:"none",color:"#fff",fontSize:12,fontWeight:900,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginBottom:6,touchAction:"manipulation"}}>
                ⭐ Upgrade to Game Night+
              </button>
           }
@@ -483,6 +567,9 @@ function useLS(key,initial){
 }
 
 // ── App ────────────────────────────────────────────────────────────────────
+// Usage analytics: no-op until a PostHog key is set (see the analytics script above).
+function track(event,props){ try{ window.mtTrack&&window.mtTrack(event,props); }catch(e){} }
+
 function fb(){
   const f = window.__fb;
   if(!f) throw new Error("Firebase not initialized — please refresh the page");
@@ -580,6 +667,16 @@ function App(){
   const photoInputRef = useRef();
   const screenRef = useRef(screen);
   useEffect(()=>{ screenRef.current=screen; },[screen]);
+
+  // ── Usage analytics (no-op until a PostHog key is set) ─────────────────
+  useEffect(()=>{
+    if(screen!=="upgrade") return;
+    if(window.__mtSkipPaywallView){ window.__mtSkipPaywallView=false; return; }
+    track("paywall_viewed",{trigger:upgradeFrom,is_pro:isPro});
+  },[screen]);
+  useEffect(()=>{ if(cameraMode) track("camera_opened",{is_pro:isPro}); },[cameraMode]);
+  useEffect(()=>{ if(cameraScore!==null) track("camera_counted",{pips:cameraScore}); },[cameraScore]);
+  useEffect(()=>{ if(cameraError) track("camera_failed",{}); },[cameraError]);
   useEffect(()=>{ const t=setTimeout(()=>setLoadingTooLong(true),4000); return ()=>clearTimeout(t); },[]);
 
   // Live sync
@@ -708,6 +805,7 @@ function App(){
         createdAt:Date.now(),
       });
       setGameCode(code);
+      track("game_created",{players:names.length,start_pip:setupPip,round_order:houseRules.roundOrder,game_length:houseRules.gameLength,blank_value:houseRules.blankValue,is_pro:isPro});
       navigate("pickname");
     }catch(err){
       console.error('Create game failed:', err.code, err.message, err);
@@ -759,6 +857,10 @@ function App(){
     }
     try{
       await fb().update(fb().ref(fb().db),updates);
+      const usedCamera=cameraMode&&cameraScore!==null&&score===cameraScore;
+      if(editingRound!==null) track("score_edited",{});
+      else track("round_scored",{round_number:Number(ridx)+1,method:usedCamera?"camera":"tiles",for_other_player:targetPlayer!==myName,players:players.length});
+      if(updates[`games/${gameCode}/status`]==="done") track("game_finished",{players:players.length,rounds:(gameData?.roundsList??[]).length,start_pip:startPip});
       setSelected({});setCameraScore(null);setEditingRound(null);setScoringFor("");
       // If this score ended the game, the live listener has already sent us to Game Over;
       // don't bounce back to the scorecard (the last scorer never saw the results).
@@ -1263,6 +1365,7 @@ function App(){
       // Write host scoring preference at join time
       updates[`games/${gameCode}/playerPrefs/${encKey(finalName)}/allowHostScore`]=pendingAllowHost;
       await fb().update(fb().ref(fb().db),updates);
+      track("game_joined",{role:hostName===gameData?.hostName?"host":"player",how:"picked_name",players:playerList.length,allow_host_score:pendingAllowHost,is_pro:isPro});
       setMyName(finalName);
       setSelectedName(null);
       navigate("scorecard");
@@ -1279,6 +1382,7 @@ function App(){
         [`games/${gameCode}/playerPrefs/${encKey(profileName)}/allowHostScore`]:pendingAllowHost,
       };
       await fb().update(fb().ref(fb().db),updates);
+      track("game_joined",{role:"player",how:"added_self",players:updatedPlayers.length,allow_host_score:pendingAllowHost,is_pro:isPro});
       setMyName(profileName);
       navigate("scorecard");
     }
@@ -2489,7 +2593,7 @@ function App(){
                           <button onClick={()=>photoRef.current.click()} style={{padding:"7px 14px",borderRadius:50,border:`1.5px solid ${C.sky}`,background:"transparent",color:C.sky,fontSize:13,fontWeight:800,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Change</button>
                           <button onClick={()=>setEditingProfile(prev=>({...prev,avatarPhoto:null}))} style={{padding:"7px 14px",borderRadius:50,border:"1.5px solid #eee",background:"transparent",color:C.muted,fontSize:13,fontWeight:800,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Remove</button>
                         </div>
-                      :<button onClick={()=>isPro?photoRef.current.click():navigate("upgrade")}
+                      :<button onClick={()=>{if(isPro)photoRef.current.click();else{setUpgradeFrom("profile_photo");navigate("upgrade");}}}
                           style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:12,border:`1.5px solid ${isPro?C.sky:"#eee"}`,background:`${isPro?C.sky:"#f5f5f5"}11`,cursor:"pointer",width:"100%",fontFamily:"'Nunito',sans-serif"}}>
                           <IconCamera size={20} color={isPro?C.sky:C.muted}/>
                           <div style={{textAlign:"left"}}>
@@ -2775,7 +2879,7 @@ function App(){
                 const active=skinId===s.id;
                 const locked=!s.free&&!isPro;
                 return(
-                  <button key={s.id} onClick={()=>locked?navigate("upgrade"):applySkin(s.id)}
+                  <button key={s.id} onClick={()=>{if(locked){setUpgradeFrom("theme");navigate("upgrade");}else applySkin(s.id);}}
                     style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",borderRadius:12,border:`2px solid ${active?C.teal:"transparent"}`,background:active?`${C.teal}14`:"#f7f8fa",cursor:"pointer",fontFamily:"'Nunito',sans-serif",textAlign:"left",width:"100%",opacity:locked?0.6:1,touchAction:"manipulation"}}>
                     <div style={{display:"flex",gap:2,flexShrink:0}}>
                       {s.bar.map((c,i)=><div key={i} style={{width:10,height:28,borderRadius:3,background:c}}/>)}
@@ -2807,6 +2911,7 @@ function App(){
       {title:"Themes",text:"Go to Settings in the menu to change your theme. Game Night+ members unlock Día de los Muertos, Neon Night, and Tropical themes."},
       {title:"Squads",text:"Save your regular group as a Squad so you don't retype names every game night. Tap My Squads in the menu to create one."},
       {title:"Game recap",text:"After the game, tap 'Share Game Recap' to share a stats image. Tap 'Take Group Photo' to snap a photo with a Mexican Train border for social media."},
+      {title:"Privacy",text:"To improve the app we count anonymous usage, like games started, rounds scored and which screens get used. We never record player names, emails, photos or game codes, and we don't use ad trackers or cookies."},
     ];
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
