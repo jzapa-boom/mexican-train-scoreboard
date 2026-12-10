@@ -8,4 +8,3 @@ Paste it into Firebase console > Realtime Database > Rules (or `firebase deploy 
 
 Pro is read only from `entitlements/{uid}` = `{ "pro": true }`. Users cannot write there;
 set it from the Firebase console (for testing) or, later, from the payment webhook.
-
