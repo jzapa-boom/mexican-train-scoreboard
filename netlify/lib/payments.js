@@ -32,7 +32,8 @@ function wrap(fn) {
     } catch (e) {
       if (e instanceof HttpError) return json(e.status, { error: e.message });
       console.error("payments error:", e && e.stack || e);
-      return json(500, { error: "Something went wrong. Please try again." });
+      // A short error code (no details) so problems can be diagnosed from the app.
+      return json(500, { error: "Something went wrong. Please try again.", code: String((e && (e.code || e.type || e.name)) || "error").slice(0, 60) });
     }
   };
 }
@@ -212,15 +213,18 @@ function getDeps() {
     throw new HttpError(503, "Payments are not set up yet.");
   }
   const Stripe = require("stripe");
-  const admin = require("firebase-admin");
+  // firebase-admin v13+ has only the modular API (no admin.apps / admin.credential).
+  const { initializeApp, getApps, cert } = require("firebase-admin/app");
+  const { getAuth } = require("firebase-admin/auth");
+  const { getDatabase } = require("firebase-admin/database");
   let sa = env.FIREBASE_SERVICE_ACCOUNT.trim();
   if (!sa.startsWith("{")) sa = Buffer.from(sa, "base64").toString("utf8");
   const creds = JSON.parse(sa);
-  const app = admin.apps.length ? admin.app() : admin.initializeApp({
-    credential: admin.credential.cert(creds),
+  const app = getApps()[0] || initializeApp({
+    credential: cert(creds),
     databaseURL: env.FIREBASE_DATABASE_URL || "https://mexican-train-24ffd-default-rtdb.firebaseio.com",
   });
-  realDeps = { stripe: new Stripe(env.STRIPE_SECRET_KEY), auth: admin.auth(app), db: admin.database(app), env };
+  realDeps = { stripe: new Stripe(env.STRIPE_SECRET_KEY), auth: getAuth(app), db: getDatabase(app), env };
   return realDeps;
 }
 

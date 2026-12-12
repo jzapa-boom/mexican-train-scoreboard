@@ -564,7 +564,7 @@ async function callFn(name, body){
   const res = await fetch(`/.netlify/functions/${name}`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(body||{})});
   let data = {};
   try{ data = await res.json(); }catch(e){}
-  if(!res.ok) throw new Error(data.error||`Something went wrong (${res.status}). Please try again.`);
+  if(!res.ok) throw new Error((data.error||`Something went wrong (${res.status}). Please try again.`)+(data.code?` [${data.code}]`:""));
   return data;
 }
 
