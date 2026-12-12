@@ -343,7 +343,7 @@ function HamburgerBtn({onOpen,style={}}){
 }
 
 // ── Slide-in menu ───────────────────────────────────────────────────────────
-function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,skin,navigate,setUpgradeFrom,setProfileFrom,setSquadsFrom,setRulesFrom,setRulesTab,setViewingPlayer,screen}){
+function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,isFounder,skin,navigate,setUpgradeFrom,setProfileFrom,setSquadsFrom,setRulesFrom,setRulesTab,setViewingPlayer,screen}){
   const C2={sky:"#70D6FF",pink:"#FF70A6",coral:"#FF9770",gold:"#FFD670",teal:"#2EC4B6",dark:"#1A1A2A",muted:"#888"};
   const localMatch = allPlayers?.find(p => p.name === userProfile?.name) || allPlayers?.[0];
   const pl = userProfile ? { ...localMatch, ...userProfile } : localMatch;
@@ -415,8 +415,8 @@ function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,skin,n
             ?<div style={{display:"flex",alignItems:"center",gap:8,background:"linear-gradient(135deg,#fffbf0,#fff8e8)",border:"1px solid #FFD67055",borderRadius:10,padding:"8px 12px",marginBottom:6}}>
                <span style={{fontSize:15,flexShrink:0}}>⭐</span>
                <div>
-                 <div style={{fontSize:11,fontWeight:900,color:"#c07800",lineHeight:1}}>Game Night+ · Founding Player</div>
-                 <div style={{fontSize:10,color:"#c07800",opacity:0.7,marginTop:2}}>Thanks for being here from the start 🚂</div>
+                 <div style={{fontSize:11,fontWeight:900,color:"#c07800",lineHeight:1}}>{isFounder?"Game Night+ · Founding Player":"Game Night+"}</div>
+                 <div style={{fontSize:10,color:"#c07800",opacity:0.7,marginTop:2}}>{isFounder?"Thanks for being here from the start 🚂":"Thanks for supporting game night 🚂"}</div>
                </div>
              </div>
             :<button onClick={()=>{setUpgradeFrom(screen);onClose();setTimeout(()=>navigate("upgrade"),220);}} style={{width:"100%",padding:"10px",borderRadius:50,background:"linear-gradient(135deg,#c07800,#e8a020)",border:"none",color:"#fff",fontSize:12,fontWeight:900,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginBottom:6,touchAction:"manipulation"}}>
@@ -622,6 +622,7 @@ function App(){
   const [rulesTab,setRulesTab]         = useState('deal');
   const [rulesFrom,setRulesFrom]       = useState('setup');
   const [isPro,setIsPro]               = useState(false);
+  const [isFounder,setIsFounder]       = useState(false);
   const [upgradeFrom,setUpgradeFrom]   = useState('splash');
   const [houseRules,setHouseRules]     = useState({roundOrder:'desc',blankValue:50,gameLength:'all'});
   const [squadsTab,setSquadsTab]       = useState('squads');
@@ -745,8 +746,11 @@ function App(){
   useEffect(()=>{
     if(!currentUser) return;
     const unsub=fb().onValue(fb().ref(fb().db,`entitlements/${currentUser.uid}`),snap=>{
-      setIsPro(snap.exists()&&snap.val()?.pro===true);
-    },err=>{console.warn('Entitlement read failed:',err);setIsPro(false);});
+      const e=snap.exists()?snap.val():null;
+      setIsPro(e?.pro===true);
+      // Standard-price buyers have tier "standard"; everyone else who has Pro is a Founding Player.
+      setIsFounder(e?.pro===true&&e?.tier!=="standard");
+    },err=>{console.warn('Entitlement read failed:',err);setIsPro(false);setIsFounder(false);});
     return()=>unsub();
   },[currentUser]);
 
@@ -1192,7 +1196,7 @@ function App(){
   if(screen==="splash") return(
     <Screen style={{background:`linear-gradient(160deg, ${C.dark} 0%, #2a1a3a 100%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 24px",textAlign:"center"}}>
        
-      <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+      <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
       <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"fixed",top:"calc(env(safe-area-inset-top) + 14px)",right:16,zIndex:10}}/>
       <div style={{position:"relative",width:140,height:140,marginBottom:24}}>
         <svg viewBox="0 0 1200 1200" style={{width:"100%",height:"100%"}}>
@@ -1252,7 +1256,7 @@ function App(){
   // ── JOIN ───────────────────────────────────────────────────────────────────
   if(screen==="join") return(
     <Screen style={{background:C.bg}}>
-      <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+      <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
       <div style={{background:GR.onboarding,padding:"calc(env(safe-area-inset-top) + 16px) 18px 14px",position:"relative"}}>
         <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
           <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
@@ -1286,7 +1290,7 @@ function App(){
     const playerNames=setupPlayers.map(p=>p.name.trim()).filter(Boolean);
     return(
       <Screen style={{background:C.bg}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         {/* Compact header — matches Join layout */}
         <div style={{background:GR.onboarding,padding:"calc(env(safe-area-inset-top) + 16px) 18px 14px",position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
@@ -1438,7 +1442,7 @@ function App(){
 
     return(
       <Screen style={{background:C.bg}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.onboarding,padding:"calc(env(safe-area-inset-top) + 20px) 20px 24px",position:"relative"}}>
           <div style={{position:"absolute",bottom:-40,right:-40,width:140,height:140,borderRadius:"50%",background:"rgba(255,255,255,0.12)",pointerEvents:"none"}}/>
           <div style={{fontFamily:"'Fredoka One',cursive",fontSize:30,color:"#fff",paddingRight:48}}>Who are you?</div>
@@ -1540,7 +1544,7 @@ function App(){
     const rank=ranked;
     return(
       <div className="dvh-full" style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden",fontFamily:"'Nunito',sans-serif"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         {/* Compact header */}
         <div style={{background:GR.ingame,padding:"calc(env(safe-area-inset-top) + 12px) 16px 10px",flexShrink:0,position:"relative"}}>
           <div style={{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",minHeight:80}}>
@@ -1653,7 +1657,7 @@ function App(){
     const scoringForOther=targetPlayer!==myName;
     return(
       <Screen style={{background:C.bg}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:`linear-gradient(135deg, ${AVATAR_BG[pIdx%AVATAR_BG.length]}cc, #FF70A6)`,padding:"calc(env(safe-area-inset-top) + 18px) 18px 18px",display:"flex",alignItems:"center",gap:13,position:"relative",paddingRight:54}}>
           <button onClick={()=>{setEditingRound(null);setScoringFor("");goBack();}} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:40,height:40,borderRadius:"50%",fontSize:18,cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>←</button>
           <div onClick={()=>goToProfile(targetPlayer)} style={{flexShrink:0,cursor:"pointer"}}><Avatar name={targetPlayer} {...avatarProps(targetPlayer,pIdx)} size={48}/></div>
@@ -1754,7 +1758,7 @@ function App(){
     const rank=ranked;
     return(
       <Screen style={{background:`linear-gradient(160deg, ${C.dark} 0%, #2a1a3a 100%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 24px",textAlign:"center"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"fixed",top:"calc(env(safe-area-inset-top) + 14px)",right:16,zIndex:10}}/>
         <div style={{fontSize:64,marginBottom:8}}>🎉</div>
         <div style={{fontFamily:"'Fredoka One',cursive",fontSize:38,color:C.gold,lineHeight:1,marginBottom:4}}>Game Over!</div>
@@ -1988,7 +1992,7 @@ function App(){
     const grandTotal=players.reduce((s,n)=>s+(totals[n]||0),0);
     return(
       <Screen style={{background:C.dark}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{padding:"calc(env(safe-area-inset-top) + 18px) 16px 16px",display:"flex",alignItems:"center",gap:12,position:"relative",paddingRight:54}}>
           <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.09)",border:"none",color:"#fff",width:40,height:40,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>←</button>
           <div style={{flex:1}}>
@@ -2116,7 +2120,7 @@ function App(){
     }
     return(
       <Screen style={{background:`linear-gradient(160deg, ${C.dark} 0%, #2a1a3a 100%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 24px",textAlign:"center"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"fixed",top:"calc(env(safe-area-inset-top) + 14px)",right:16,zIndex:10}}/>
         <div style={{fontFamily:"'Fredoka One',cursive",fontSize:32,color:"#fff",marginBottom:6}}>Welcome!</div>
         <div style={{color:"rgba(255,255,255,0.5)",fontSize:15,marginBottom:32}}>Let's set up your player profile</div>
@@ -2153,7 +2157,7 @@ function App(){
     const tabs=[['squads','Squads'],['players','Players']];
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.profile,padding:"calc(env(safe-area-inset-top) + 16px) 18px 14px",position:"relative",flexShrink:0}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
@@ -2290,7 +2294,7 @@ function App(){
     const notInSquad=allPlayers.filter(p=>!inSquad.includes(p.name));
     return(
       <Screen style={{background:C.bg}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.profile,padding:"calc(env(safe-area-inset-top) + 16px) 18px 14px",position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
@@ -2366,7 +2370,7 @@ function App(){
     const tabs=[['history','History'],['badges','Badges'],['customize','Customize']];
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         {/* Header */}
         <div style={{background:GR.profile,padding:"calc(env(safe-area-inset-top) + 14px) 18px 14px",flexShrink:0,position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:12,paddingRight:48}}>
@@ -2705,13 +2709,13 @@ function App(){
     const features=["Full game history & stats","Squads synced to your account","Camera pip counting","Recover your profile on any device"];
     return(
       <Screen style={{background:C.bg}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.upgrade,padding:"calc(env(safe-area-inset-top) + 16px) 18px 20px",position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48,marginBottom:14}}>
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
             <span style={{background:"rgba(255,255,255,0.25)",color:"#fff",borderRadius:50,padding:"4px 14px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif",letterSpacing:0.5}}>Game Night+</span>
           </div>
-          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>{isPro?"You're a Founding Player":"Save every game night forever"}</div>
+          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>{isPro?(isFounder?"You're a Founding Player":"You have Game Night+"):"Save every game night forever"}</div>
           <div style={{color:"rgba(255,255,255,0.85)",fontSize:13,marginTop:4,lineHeight:1.5}}>{isPro?"Thanks for supporting Game Night+. Everything below is unlocked.":"Upgrade once. Keep your history, stats and squads on any device."}</div>
           <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"absolute",top:14,right:14}}/>
         </div>
@@ -2803,7 +2807,7 @@ function App(){
     const tabs=[['deal','Deal Chart'],['quick','Quick Rules'],['house','House Rules']];
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         {/* Header */}
         <div style={{background:GR.rules,padding:"calc(env(safe-area-inset-top) + 16px) 18px 14px",position:"relative",flexShrink:0}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
@@ -2916,7 +2920,7 @@ function App(){
   if(screen==="settings"){
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.profile,padding:"calc(env(safe-area-inset-top) + 16px) 16px 14px",flexShrink:0,position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
@@ -2993,7 +2997,7 @@ function App(){
     ];
     return(
       <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
+        <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
         <div style={{background:GR.upgrade,padding:"calc(env(safe-area-inset-top) + 16px) 16px 14px",flexShrink:0,position:"relative"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,paddingRight:48}}>
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
