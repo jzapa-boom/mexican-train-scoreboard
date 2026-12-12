@@ -2138,11 +2138,16 @@ function App(){
             onKeyDown={e=>e.key==="Enter"&&saveProfile()}
           />
         </div>
-        <button onClick={()=>{setUpgradeFrom('welcome');navigate('upgrade');}} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 14px",borderRadius:12,background:`${C.gold}18`,border:"none",cursor:"pointer",marginBottom:28}}>
-          <span style={{fontSize:14,color:C.gold}}>★</span>
-          <span style={{color:C.gold,fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif"}}>Game Night+ saves your stats forever —</span>
-          <span style={{color:C.gold,fontSize:13,fontWeight:900,fontFamily:"'Nunito',sans-serif",textDecoration:"underline"}}>learn more</span>
-        </button>
+        {isPro
+          ?<div style={{display:"flex",alignItems:"center",gap:8,padding:"8px 14px",borderRadius:12,background:`${C.gold}18`,marginBottom:28}}>
+            <span style={{fontSize:14,color:C.gold}}>★</span>
+            <span style={{color:C.gold,fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif"}}>Game Night+ is on. Your stats are saved forever.</span>
+          </div>
+          :<button onClick={()=>{setUpgradeFrom('welcome');navigate('upgrade');}} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 14px",borderRadius:12,background:`${C.gold}18`,border:"none",cursor:"pointer",marginBottom:28}}>
+            <span style={{fontSize:14,color:C.gold}}>★</span>
+            <span style={{color:C.gold,fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif"}}>Game Night+ saves your stats forever —</span>
+            <span style={{color:C.gold,fontSize:13,fontWeight:900,fontFamily:"'Nunito',sans-serif",textDecoration:"underline"}}>learn more</span>
+          </button>}
         <button onClick={saveProfile} disabled={!canSubmit} style={{...btnStyle(canSubmit?`linear-gradient(135deg, ${C.teal}, #1a5f82)`:"#555"),width:"100%",maxWidth:320,fontSize:18,padding:"17px",borderRadius:50,opacity:canSubmit?1:0.5,cursor:canSubmit?"pointer":"not-allowed"}}>
           Let's Play →
         </button>
