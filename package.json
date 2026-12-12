@@ -5,9 +5,11 @@
   "scripts": {
     "test": "node --test test/*.test.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "firebase-admin": "^14.6.0",
+    "firebase-admin": "^13.10.0",
     "stripe": "^23.3.0"
   }
 }
