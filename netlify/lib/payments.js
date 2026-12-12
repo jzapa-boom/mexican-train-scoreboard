@@ -56,12 +56,18 @@ async function requireUser(event, auth) {
   catch { throw new HttpError(401, "Sign-in expired. Please refresh the page."); }
 }
 
-// Only trust our own site as the redirect target.
+// Only trust our own site as the redirect target: the production URL, or one of its
+// deploy previews / branch deploys (<name>--<site>.netlify.app). Netlify's URL and
+// DEPLOY_PRIME_URL are build-time only, so the site host can also come from SITE_URL.
+const DEFAULT_SITE = "https://mexican-train-scoreboard.netlify.app";
 function siteOrigin(event, env) {
   const fromHeader = header(event, "origin") || "";
-  const allowed = [env.URL, env.DEPLOY_PRIME_URL, env.DEPLOY_URL, "http://localhost:8888"].filter(Boolean);
+  const site = env.SITE_URL || env.URL || DEFAULT_SITE;
+  const host = new URL(site).host;
+  const allowed = [site, env.DEPLOY_PRIME_URL, env.DEPLOY_URL, "http://localhost:8888"].filter(Boolean);
   if (allowed.includes(fromHeader)) return fromHeader;
-  return env.URL || fromHeader || "http://localhost:8888";
+  if (fromHeader.startsWith("https://") && /^[a-z0-9-]+--/.test(fromHeader.slice(8)) && fromHeader.slice(8).replace(/^[a-z0-9-]+--/, "") === host) return fromHeader;
+  return site;
 }
 
 function isPaid(session) {

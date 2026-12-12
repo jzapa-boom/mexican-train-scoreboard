@@ -195,3 +195,11 @@ test("founder sale counted once even if confirm and webhook both arrive; restore
   assert.equal(db.data.entitlements.u2.pro, true);
   assert.equal(db.data.meta.foundersSold, 1);
 });
+
+test("checkout: returns to the deploy preview it came from, never to another site", async () => {
+  const mk = async (origin) => { const stripe = fakeStripe(); await run(P.createCheckout, post(null, "tok:u1", { origin }), { stripe, auth: fakeAuth, db: fakeDb(), env: {} }); return stripe.created[0].success_url; };
+  assert.ok((await mk("https://deploy-preview-5--mexican-train-scoreboard.netlify.app")).startsWith("https://deploy-preview-5--mexican-train-scoreboard.netlify.app/?checkout=success"));
+  assert.ok((await mk("https://mexican-train-scoreboard.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
+  assert.ok((await mk("https://evil--mexican-train-scoreboard.netlify.app.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
+  assert.ok((await mk("https://x--other-site.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
+});
