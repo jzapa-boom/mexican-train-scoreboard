@@ -116,6 +116,12 @@ async function createCheckout(event, { stripe, auth, db, env }) {
   if (existing.val() === true) throw new HttpError(409, "You already have Game Night+.");
 
   const origin = siteOrigin(event, env);
+  // With a test key, the live site would hand out Pro for the 4242 test card. Keep test
+  // checkouts to previews until the live key is set (or ALLOW_TEST_CHECKOUT_ON_LIVE=true).
+  const liveSite = env.SITE_URL || env.URL || DEFAULT_SITE;
+  if (String(env.STRIPE_SECRET_KEY || "").startsWith("sk_test_") && origin === liveSite && env.ALLOW_TEST_CHECKOUT_ON_LIVE !== "true") {
+    throw new HttpError(503, "Game Night+ purchases open very soon. Thanks for your patience!");
+  }
   const tier = await currentTier(db, env);
   const t = TIERS[tier];
   const lineItem = env[t.priceEnv]

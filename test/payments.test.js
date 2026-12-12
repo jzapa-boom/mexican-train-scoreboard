@@ -203,3 +203,12 @@ test("checkout: returns to the deploy preview it came from, never to another sit
   assert.ok((await mk("https://evil--mexican-train-scoreboard.netlify.app.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
   assert.ok((await mk("https://x--other-site.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
 });
+
+test("checkout: a test key never sells on the live site", async () => {
+  const stripe = fakeStripe();
+  const r = await run(P.createCheckout, post(null, "tok:u1", { origin: "https://mexican-train-scoreboard.netlify.app" }), { stripe, auth: fakeAuth, db: fakeDb(), env: { STRIPE_SECRET_KEY: "sk_test_x" } });
+  assert.equal(r.status, 503);
+  assert.equal(stripe.created.length, 0);
+  const r2 = await run(P.createCheckout, post(null, "tok:u1", { origin: "https://deploy-preview-5--mexican-train-scoreboard.netlify.app" }), { stripe, auth: fakeAuth, db: fakeDb(), env: { STRIPE_SECRET_KEY: "sk_test_x" } });
+  assert.equal(r2.status, 200);
+});
