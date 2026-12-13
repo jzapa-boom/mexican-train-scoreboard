@@ -192,6 +192,14 @@ function decKey(k){ return String(k).replace(/%(2E|23|24|2F|5B|5D|25)/gi, m=>dec
 function encKeys(obj){ const o={}; Object.entries(obj||{}).forEach(([k,v])=>{ o[encKey(k)]=v; }); return o; }
 function decKeys(obj){ const o={}; Object.entries(obj||{}).forEach(([k,v])=>{ o[decKey(k)]=v; }); return o; }
 // Convert a game snapshot from Firebase so the app can index by real player names.
+// The game this phone is playing, so a reload goes straight back to the scorecard.
+const CURRENT_GAME_KEY="mxt-current-game";
+function rememberGame(code,name){
+  try{
+    if(code) localStorage.setItem(CURRENT_GAME_KEY,JSON.stringify({code,name}));
+    else localStorage.removeItem(CURRENT_GAME_KEY);
+  }catch(e){}
+}
 function decodeGame(data){
   if(!data) return data;
   return {...data, scores:decKeys(data.scores), playerUids:decKeys(data.playerUids), playerPrefs:decKeys(data.playerPrefs)};
@@ -352,7 +360,7 @@ function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,isFoun
   const menuItems=[
     {icon:<IconProfile size={17} color="#6c3fbf"/>,bg:"#f0e8ff",label:"My Profile",sub:"Stats, badges & history",
       action:()=>{
-        const me=allPlayers?.find(p=>p.name===userProfile?.name)||allPlayers?.[0]
+        const me=allPlayers?.find(p=>p.name===userProfile?.name)||(userProfile?null:allPlayers?.[0])
           ||{id:null,name:userProfile?.name||"Player",avatarIdx:0,wins:0,gamesPlayed:0,totalScore:0,gameHistory:[]};
         setViewingPlayer(me);
         setProfileFrom(screen); go("profile");
@@ -648,6 +656,7 @@ function App(){
   const [newPlayerName,setNewPlayerName] = useState("");
   const [scoringFor,setScoringFor]     = useState("");
   const [pendingClaimGame,setPendingClaimGame] = useState(null);
+  const [skipUpsell,setSkipUpsell]     = useState(false);
   // Game Night+ purchase / email sign-in
   const [checkoutBusy,setCheckoutBusy] = useState(false);
   const [accountMsg,setAccountMsg]     = useState(null); // {text, tone:'good'|'bad'}
@@ -697,7 +706,8 @@ function App(){
         setCurrentUser(user);
         try{
           const snap=await fb().get(fb().ref(fb().db,`profiles/${user.uid}`));
-          if(snap.exists()){
+          // A profile with no name only holds stats from a game played before setting one up.
+          if(snap.exists()&&snap.val().name){
             const profile=snap.val();
             setUserProfile(profile);
             setMyName(profile.name);
@@ -722,6 +732,19 @@ function App(){
               // Clean URL without reloading
               window.history.replaceState({},'',window.location.pathname);
             }
+          } else {
+            // Page reloaded mid-game (phone locked, tab closed, Safari reload): go straight back in.
+            const saved=JSON.parse(localStorage.getItem(CURRENT_GAME_KEY)||'null');
+            if(saved?.code&&saved?.name){
+              const gameSnap=await fb().get(fb().ref(fb().db,`games/${saved.code}`));
+              const gd=gameSnap.exists()?decodeGame(gameSnap.val()):null;
+              if(gd&&gd.status!=='done'&&gd.playerUids?.[saved.name]===user.uid){
+                setGameData(gd);
+                setGameCode(saved.code);
+                setMyName(saved.name);
+                resetNav('scorecard');
+              } else localStorage.removeItem(CURRENT_GAME_KEY);
+            }
           }
         }catch(err){console.error('Deep link failed:',err);}
       } else {
@@ -739,6 +762,36 @@ function App(){
     });
     return()=>unsub();
   },[]);
+
+  // Keep the profile live so stats and history show up the moment a game ends.
+  useEffect(()=>{
+    if(!currentUser) return;
+    const unsub=fb().onValue(fb().ref(fb().db,`profiles/${currentUser.uid}`),snap=>{
+      const p=snap.exists()?snap.val():null;
+      if(p&&p.name) setUserProfile(p);
+    },err=>console.warn('Profile listen failed:',err));
+    return()=>unsub();
+  },[currentUser]);
+
+  // If every player has a score for the current round but the round didn't move on
+  // (two phones submitted the last scores at the same moment, each seeing the other's
+  // as missing), move it on here. The transaction only advances from the round we saw,
+  // so when several phones notice at once it still advances exactly one step.
+  useEffect(()=>{
+    if(!gameCode||!gameData||gameData.status!=="active") return;
+    const expected=gameData.currentRound;
+    const ridx=String((gameData.startPip??12)-expected);
+    const names=gameData.players??[];
+    if(!names.length||!names.every(n=>gameData.scores?.[n]?.[ridx]!=null)) return;
+    fb().runTransaction(fb().ref(fb().db,`games/${gameCode}`),cur=>{
+      if(!cur||cur.status!=="active"||cur.currentRound!==expected) return; // abort: already moved
+      if(!(cur.players??[]).every(n=>cur.scores?.[encKey(n)]?.[ridx]!=null)) return;
+      const list=cur.roundsList??[];
+      const next=list[list.indexOf(expected)+1];
+      if(next!=null) cur.currentRound=next; else cur.status="done";
+      return cur;
+    }).catch(e=>console.warn('Round advance failed:',e));
+  },[gameCode,gameData]);
 
   // Pro status comes only from entitlements/{uid}, which the database rules make
   // read-only for users (only the server / payment webhook / Firebase console can set it).
@@ -830,6 +883,9 @@ function App(){
   const ranked       = [...players].sort((a,b)=>totals[a]-totals[b]);
   const roundIdx     = startPip-currentRound;
   const isHost       = gameData?.hostName===myName;
+  // The host can score for themselves, for anyone without the app (no phone has claimed
+  // that name), and for anyone who switched on "Allow host to score for me".
+  const canScoreFor  = n=>n===myName||(isHost&&(n===gameData?.hostName||!gameData?.playerUids?.[n]||gameData?.playerPrefs?.[n]?.allowHostScore===true));
 
   async function createGame(){
     const names=setupPlayers.map(p=>p.name.trim()).filter(Boolean);
@@ -1420,6 +1476,7 @@ function App(){
       // Write host scoring preference at join time
       updates[`games/${gameCode}/playerPrefs/${encKey(finalName)}/allowHostScore`]=pendingAllowHost;
       await fb().update(fb().ref(fb().db),updates);
+      rememberGame(gameCode,finalName);
       setMyName(finalName);
       setSelectedName(null);
       navigate("scorecard");
@@ -1436,6 +1493,7 @@ function App(){
         [`games/${gameCode}/playerPrefs/${encKey(profileName)}/allowHostScore`]:pendingAllowHost,
       };
       await fb().update(fb().ref(fb().db),updates);
+      rememberGame(gameCode,profileName);
       setMyName(profileName);
       navigate("scorecard");
     }
@@ -1574,7 +1632,7 @@ function App(){
             const gap=total-totals[rank[0]];
             const isMe=name===myName;
             const allowHost=gameData?.playerPrefs?.[name]?.allowHostScore===true;
-            const canScore=isMe||(isHost&&(name===gameData?.hostName||allowHost));
+            const canScore=canScoreFor(name);
             return(
               <div key={name} style={{background:skin.cardBg||"#fff",borderRadius:20,padding:"12px 14px",marginBottom:8,display:"flex",alignItems:"center",gap:10,boxShadow:isMe?`0 4px 20px ${C.sky}33`:i===0?`0 4px 20px ${C.coral}22`:"0 2px 10px rgba(0,0,0,0.05)",border:isMe?`2px solid ${C.sky}55`:i===0?`2px solid ${C.coral}33`:"2px solid transparent"}}>
                 <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:i===0?C.coral:"#bbb",width:22,flexShrink:0}}>{i+1}</div>
@@ -1582,7 +1640,7 @@ function App(){
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontWeight:800,fontSize:15,color:C.dark,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                     {name} {isMe&&<span style={{fontSize:11,color:C.sky,fontWeight:700}}>(you)</span>}
-                    {isHost&&!isMe&&<span style={{fontSize:10,color:C.coral,fontWeight:700}}> ★</span>}
+                    {name===gameData?.hostName&&!isMe&&<span style={{fontSize:10,color:C.coral,fontWeight:700}}> ★</span>}
                   </div>
                   <div style={{fontSize:11,marginTop:2,display:"flex",gap:4,flexWrap:"wrap",alignItems:"center"}}>
                     <Badge label={wins===1?"1 win":`${wins} wins`} bg={C.lime}/>
@@ -1637,7 +1695,7 @@ function App(){
             <button onClick={()=>{setRulesFrom('scorecard');setRulesTab('deal');navigate("rules");}} style={{padding:"13px 16px",borderRadius:14,border:"2px solid #e8e8e8",background:"#fff",color:C.teal,fontWeight:800,fontSize:13,cursor:"pointer",minHeight:48,display:"flex",alignItems:"center",justifyContent:"center",gap:6,whiteSpace:"nowrap"}}>
               <IconRules size={16} color={C.teal}/> Rules
             </button>
-            <button onClick={()=>resetNav("splash")} style={{padding:"13px 16px",borderRadius:14,border:"2px solid #e8e8e8",background:"#fff",color:C.coral,fontWeight:800,fontSize:13,cursor:"pointer",minHeight:48,display:"flex",alignItems:"center",justifyContent:"center",gap:6,whiteSpace:"nowrap"}}>
+            <button onClick={()=>{rememberGame(null);resetNav("splash");}} style={{padding:"13px 16px",borderRadius:14,border:"2px solid #e8e8e8",background:"#fff",color:C.coral,fontWeight:800,fontSize:13,cursor:"pointer",minHeight:48,display:"flex",alignItems:"center",justifyContent:"center",gap:6,whiteSpace:"nowrap"}}>
               <IconRefresh size={16} color={C.coral}/> Leave
             </button>
           </div>
@@ -1809,7 +1867,7 @@ function App(){
                 <IconCamera size={18} color="#fff"/> Take Group Photo
               </button>
           }
-          {!isPro&&(
+          {!isPro&&!skipUpsell&&(
             <div style={{background:"rgba(255,255,255,0.06)",border:`1px solid ${C.gold}44`,borderRadius:20,padding:"20px 18px",textAlign:"center",marginBottom:4}}>
               <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif",letterSpacing:0.5}}>Game Night+</span>
               <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:"#fff",marginTop:10,marginBottom:4}}>Save this game forever</div>
@@ -1825,13 +1883,13 @@ function App(){
               <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:C.gold,lineHeight:1}}>{gnpPrice.label}</div>
               <div style={{fontSize:11,color:"rgba(255,255,255,0.4)",marginBottom:12}}>one-time · no subscription</div>
               <button onClick={()=>{setPendingClaimGame(gameCode);setUpgradeFrom('gameover');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900}}>Upgrade to Game Night+</button>
-              <button onClick={()=>{}} style={{background:"none",border:"none",color:"rgba(255,255,255,0.35)",fontSize:13,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginTop:10,padding:"4px"}}>No thanks, skip for now</button>
+              <button onClick={()=>setSkipUpsell(true)} style={{background:"none",border:"none",color:"rgba(255,255,255,0.35)",fontSize:13,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",marginTop:10,padding:"4px"}}>No thanks, skip for now</button>
             </div>
           )}
           <button onClick={()=>navigate("fullboard")} style={{...btnStyle("rgba(255,255,255,0.12)"),fontSize:16,padding:"16px",borderRadius:50,border:"1px solid rgba(255,255,255,0.2)",display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
             <IconGrid size={18} color="#fff"/> Full Scoreboard
           </button>
-          <button onClick={()=>{setGameData(null);setGameCode("");setMyName("");resetNav("splash");}} style={{...btnStyle(`linear-gradient(135deg, ${C.coral}, ${C.pink})`),fontSize:16,padding:"16px",borderRadius:50,display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
+          <button onClick={()=>{rememberGame(null);setSkipUpsell(false);setGameData(null);setGameCode("");setMyName(userProfile?.name||"");resetNav("splash");}} style={{...btnStyle(`linear-gradient(135deg, ${C.coral}, ${C.pink})`),fontSize:16,padding:"16px",borderRadius:50,display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
             <IconTrain size={18} color="#fff"/> New Game
           </button>
         </div>
@@ -2044,7 +2102,7 @@ function App(){
                       </div>
                     </td>
                     {roundPips.map(pip=>{
-                      const s=getRound(name,pip),isWin=s===0,isMyScore=name===myName&&s!==null;
+                      const s=getRound(name,pip),isWin=s===0,isMyScore=s!==null&&canScoreFor(name);
                       return(
                         <td key={pip} style={{padding:"7px 3px",textAlign:"center"}}>
                           {s!==null
@@ -2087,11 +2145,14 @@ function App(){
     async function saveProfile(){
       if(!canSubmit||!currentUser) return;
       const name=welcomeName.trim();
-      const profile={
-        name,avatarIdx:welcomeAvatar,createdAt:Date.now(),
-        email:null,gamesPlayed:0,wins:0,totalScore:0,gameHistory:[],
-      };
+      let profile;
       try{
+        // Someone who joined from an invite link may already have stats from that game: keep them.
+        const prev=(await fb().get(fb().ref(fb().db,`profiles/${currentUser.uid}`))).val()||{};
+        profile={
+          email:null,gamesPlayed:0,wins:0,totalScore:0,gameHistory:[],...prev,
+          name,avatarIdx:welcomeAvatar,createdAt:prev.createdAt||Date.now(),
+        };
         await fb().set(fb().ref(fb().db,`profiles/${currentUser.uid}`),profile);
       }catch(err){
         console.error('Save profile failed:', err.code, err.message, err);
@@ -2100,6 +2161,7 @@ function App(){
       }
       setUserProfile(profile);
       setMyName(name);
+      setSetupPlayers(prev=>prev[0]?.name?prev:[{name},...prev.slice(1)]);
       // Retroactive claim — if they came from a completed game, write results now
       if(pendingClaimGame){
         const snap=await fb().get(fb().ref(fb().db,`games/${pendingClaimGame}`));
@@ -2366,7 +2428,13 @@ function App(){
 
   // ── PLAYER PROFILE ─────────────────────────────────────────────────────────
   if(screen==="profile"&&viewingPlayer){
-    const pl=viewingPlayer;
+    // Your own profile: stats and history live in Firebase (written when each game ends),
+    // looks (emoji, colour, tagline) live on this phone.
+    const isMyProfile=!!userProfile&&viewingPlayer.name===userProfile.name;
+    const pl=isMyProfile?{...viewingPlayer,
+      gamesPlayed:userProfile.gamesPlayed||0,wins:userProfile.wins||0,totalScore:userProfile.totalScore||0,
+      gameHistory:Array.isArray(userProfile.gameHistory)?userProfile.gameHistory:Object.values(userProfile.gameHistory||{}),
+    }:viewingPlayer;
     const plSquads=squads.filter(s=>s.members?.includes(pl.name));
     const avgScore=pl.gamesPlayed>0?Math.round((pl.totalScore||0)/pl.gamesPlayed):0;
     const pIdx=pl.avatarIdx??0;
