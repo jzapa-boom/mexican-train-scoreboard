@@ -13,6 +13,24 @@ screens; only native changes (icon, permissions, plugins) need a new App Store b
   (the same place Stripe purchases go). Email sign-in is hidden in the app (its links open
   Safari); "Restore purchases" replaces it.
 
+## Build without a Mac (GitHub Actions)
+
+`.github/workflows/ios-testflight.yml` builds the app on a GitHub Mac and uploads it to
+TestFlight. Run it from **Actions > "iOS: build & upload to TestFlight" > Run workflow**.
+Apple signs the build ("cloud signing"), so no certificates live in the repo. Build numbers
+come from the workflow run number, so they always go up.
+
+One-time setup (repo **Settings > Secrets and variables > Actions > New repository secret**):
+
+| Secret | Where to get it |
+|---|---|
+| `APPLE_TEAM_ID` | developer.apple.com > Account > Membership details > Team ID |
+| `ASC_KEY_ID` | App Store Connect > Users and Access > Integrations > App Store Connect API > Team Keys > "+" (Access: **Admin**) > Key ID |
+| `ASC_ISSUER_ID` | Same page, "Issuer ID" above the keys list |
+| `ASC_KEY_P8` | Download the key once (`AuthKey_XXXX.p8`), open it in a text editor, paste the whole text |
+
+The app record (bundle ID `com.zailimitless.mexicantrain`) must already exist in App Store Connect.
+
 ## Build on a Mac
 
 Needs Xcode 26+ and Node 24+ (nodejs.org, LTS).
