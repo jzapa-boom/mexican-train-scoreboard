@@ -26,6 +26,8 @@ Netlify environment variables (all deploy contexts):
 | `STRIPE_WEBHOOK_SECRET` | before going live | Stripe > Developers > Webhooks > Add endpoint `https://<site>/.netlify/functions/stripe-webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`; copy the `whsec_...` |
 | `STRIPE_PRICE_ID_FOUNDER` | optional | `price_...` for the $4.99 Founding Player price (otherwise an inline $4.99) |
 | `STRIPE_PRICE_ID_STANDARD` | optional | `price_...` for the $7.99 standard price (otherwise an inline $7.99) |
+| `STRIPE_PRICE_ID_FOUNDER_LIVE`, `STRIPE_PRICE_ID_STANDARD_LIVE` | optional | live-mode price IDs, used instead of the two above when the key is `sk_live_` (so previews keep test prices) |
+| `STRIPE_MANAGED_PAYMENTS` | optional | `true` = Managed Payments everywhere, `live` = only with the live key |
 | `FOUNDER_LIMIT` | optional | Founding Player sales before switching to standard (default 200) |
 | `FOUNDERS_OPEN` | optional | set `false` to end Founding Player early (App Store launch) |
 

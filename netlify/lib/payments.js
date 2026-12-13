@@ -6,9 +6,12 @@
 //   FIREBASE_SERVICE_ACCOUNT required  the service-account JSON from Firebase (raw JSON or base64)
 //   STRIPE_PRICE_ID_FOUNDER  optional  price_... for Founding Player ($4.99); else inline 499 cents
 //   STRIPE_PRICE_ID_STANDARD optional  price_... for the standard price ($7.99); else inline 799 cents
+//   STRIPE_PRICE_ID_FOUNDER_LIVE / STRIPE_PRICE_ID_STANDARD_LIVE
+//                            optional  live-mode price IDs, used instead of the two above when the key is sk_live_
 //   FOUNDER_LIMIT            optional  default 200 Founding Player sales, then the standard price
 //   FOUNDERS_OPEN            optional  set to "false" to end Founding Player early (App Store launch)
-//   STRIPE_MANAGED_PAYMENTS  optional  "true" = Stripe is merchant of record (Managed Payments)
+//   STRIPE_MANAGED_PAYMENTS  optional  "true" = Stripe is merchant of record (Managed Payments);
+//                                      "live" = only when the key is sk_live_
 //   STRIPE_WEBHOOK_SECRET    optional  whsec_... ; enables the webhook (backup for closed tabs, refunds)
 
 const TIERS = {
@@ -125,8 +128,11 @@ async function createCheckout(event, { stripe, auth, db, env }) {
   }
   const tier = await currentTier(db, env);
   const t = TIERS[tier];
-  const lineItem = env[t.priceEnv]
-    ? { price: env[t.priceEnv], quantity: 1 }
+  const isLive = String(env.STRIPE_SECRET_KEY || "").startsWith("sk_live_");
+  const priceId = isLive ? env[t.priceEnv + "_LIVE"] : env[t.priceEnv];
+  const managed = env.STRIPE_MANAGED_PAYMENTS === "true" || (env.STRIPE_MANAGED_PAYMENTS === "live" && isLive);
+  const lineItem = priceId
+    ? { price: priceId, quantity: 1 }
     : { quantity: 1, price_data: { currency: "usd", unit_amount: t.cents, product_data: { name: t.name, description: "One-time unlock. Game history, stats, squads, camera pip counting, all themes.", tax_code: env.STRIPE_TAX_CODE || "txcd_10103000" } } };
 
   const session = await stripe.checkout.sessions.create({
@@ -140,7 +146,7 @@ async function createCheckout(event, { stripe, auth, db, env }) {
     allow_promotion_codes: true,
     // Managed Payments: Stripe is merchant of record (sales tax, fraud, disputes, payment support).
     // Needs it switched on in the Stripe Dashboard and an eligible tax code on the product.
-    ...(env.STRIPE_MANAGED_PAYMENTS === "true" ? { managed_payments: { enabled: true } } : {}),
+    ...(managed ? { managed_payments: { enabled: true } } : {}),
     success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/?checkout=cancel`,
   });
