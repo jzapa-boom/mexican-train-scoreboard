@@ -1,0 +1,13 @@
+{
+  "appId": "com.zailimitless.mexicantrain",
+  "appName": "Mexican Train",
+  "webDir": "www",
+  "server": {
+    "url": "https://mexican-train-scoreboard.netlify.app",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1A1A2E"
+  }
+}

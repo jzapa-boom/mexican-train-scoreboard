@@ -1,0 +1,17 @@
+{
+  "name": "mexican-train-ios",
+  "private": true,
+  "description": "iOS app shell (Capacitor) for the Mexican Train Game Night web app. See README.md.",
+  "scripts": {
+    "sync": "cap sync ios",
+    "open": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@revenuecat/purchases-capacitor": "^15.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}
