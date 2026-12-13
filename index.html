@@ -423,7 +423,7 @@ function SlideMenu({open,onClose,currentUser,userProfile,allPlayers,isPro,isFoun
                ⭐ Upgrade to Game Night+
              </button>
           }
-          <div style={{textAlign:"center",fontSize:10,color:"#ccc"}}>Mexican Train Game Night · v1.0</div>
+          <div style={{textAlign:"center",fontSize:10,color:"#ccc"}}>Mexican Train Game Night · v1.0 · <a href="/legal.html" style={{color:"#bbb"}}>Contact & policies</a></div>
         </div>
       </div>
     </div>
@@ -2744,7 +2744,7 @@ function App(){
               {gnpPrice.tier==='founder'&&<div style={{display:"inline-block",marginTop:8,background:"#fff8e8",border:"1px solid #FFD670",color:"#8a5a00",borderRadius:50,padding:"4px 12px",fontSize:12,fontWeight:800}}>⭐ Founding Player price{gnpPrice.founderSpotsLeft!=null?` · ${gnpPrice.founderSpotsLeft} spots left`:""} · then $7.99</div>}
             </div>
             <button onClick={startCheckout} disabled={checkoutBusy} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)",opacity:checkoutBusy?0.7:1}}>{checkoutBusy?"Opening secure checkout…":"Upgrade to Game Night+"}</button>
-            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe</div>
+            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe · 30-day refund · <a href="/legal.html" style={{color:C.muted}}>Terms & privacy</a></div>
             <button onClick={()=>goBack()} style={{display:"block",width:"100%",background:"none",border:"none",color:C.muted,fontSize:14,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",padding:"14px 8px",textAlign:"center"}}>No thanks</button>
           </>}
           {/* Email account: save Pro to an email (buyers) or restore it on another phone */}
