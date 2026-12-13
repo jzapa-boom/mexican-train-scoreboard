@@ -170,9 +170,11 @@ test("missing env: friendly 503", async () => {
 test("tiers: founder until 200 sold, then $7.99; FOUNDERS_OPEN=false ends it early", async () => {
   const e2 = { ...env, STRIPE_PRICE_ID_FOUNDER: "price_f", STRIPE_PRICE_ID_STANDARD: "price_s" };
   let r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb({ meta: { foundersSold: 199 } }), env: e2 });
-  assert.deepEqual(r.body, { tier: "founder", label: "$4.99", founderSpotsLeft: 1 });
+  assert.deepEqual(r.body, { tier: "founder", label: "$4.99", founderSpotsLeft: 1, iosKey: null, iosProduct: "gamenightplus_lifetime" });
   r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb({ meta: { foundersSold: 200 } }), env: e2 });
-  assert.deepEqual(r.body, { tier: "standard", label: "$7.99", founderSpotsLeft: 0 });
+  assert.deepEqual(r.body, { tier: "standard", label: "$7.99", founderSpotsLeft: 0, iosKey: null, iosProduct: "gamenightplus_lifetime" });
+  r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb(), env: { ...e2, REVENUECAT_IOS_KEY: "appl_x", IAP_PRODUCT_ID: "gnp" } });
+  assert.equal(r.body.iosKey, "appl_x"); assert.equal(r.body.iosProduct, "gnp");
   r = await run(P.getPrice, { httpMethod: "GET" }, { db: fakeDb(), env: { ...e2, FOUNDERS_OPEN: "false" } });
   assert.equal(r.body.tier, "standard");
   const stripe = fakeStripe();

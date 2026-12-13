@@ -36,5 +36,11 @@ The app asks the `price` function which price is current; founder sales are coun
 Firebase console: Authentication > Sign-in method > Email/Password > turn on **Email link (passwordless sign-in)**,
 and make sure the site's domain is under Authentication > Settings > Authorized domains.
 
+## iOS app
+
+`mobile/` holds the Capacitor iPhone app that wraps this site and sells Game Night+ through Apple
+in-app purchase (RevenueCat -> `confirm-iap` / `revenuecat-webhook` -> the same `entitlements/{uid}`).
+See `mobile/README.md` for building and the RevenueCat/App Store settings.
+
 Tests: `npm install && npm test` (no keys needed; Stripe and Firebase are faked).
 Stripe test card: 4242 4242 4242 4242, any future date, any CVC.

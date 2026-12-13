@@ -91,10 +91,11 @@ async function grant(db, uid, info) {
   const founder = info.tier === "founder";
   await db.ref(`entitlements/${uid}`).update({
     pro: true,
-    source: "stripe",
+    source: info.source || "stripe",
     tier: info.tier || null,
     ...(founder ? { founder: true } : {}),
     sessionId: info.sessionId || null,
+    ...(info.transactionId ? { transactionId: info.transactionId } : {}),
     email: info.email || null,
     grantedAt: Date.now(),
   });
@@ -109,7 +110,12 @@ async function getPrice(event, { db, env }) {
   const tier = await currentTier(db, env);
   const limit = parseInt(env.FOUNDER_LIMIT || "200", 10);
   const sold = (await db.ref("meta/foundersSold").once("value")).val() || 0;
-  return { tier, label: TIERS[tier].label, founderSpotsLeft: tier === "founder" ? Math.max(0, limit - sold) : 0 };
+  return {
+    tier, label: TIERS[tier].label, founderSpotsLeft: tier === "founder" ? Math.max(0, limit - sold) : 0,
+    // For the iOS app: RevenueCat's public Apple key (appl_..., safe to share) and the App Store product.
+    iosKey: env.REVENUECAT_IOS_KEY || null,
+    iosProduct: env.IAP_PRODUCT_ID || "gamenightplus_lifetime",
+  };
 }
 
 // POST /.netlify/functions/create-checkout  -> { url }
@@ -226,15 +232,11 @@ async function restorePurchase(event, { stripe, auth, db }) {
   return { pro: true, via: "email" };
 }
 
-// Real dependencies, created once per function instance.
-let realDeps = null;
-function getDeps() {
-  if (realDeps) return realDeps;
-  const env = process.env;
-  if (!env.STRIPE_SECRET_KEY || !env.FIREBASE_SERVICE_ACCOUNT) {
-    throw new HttpError(503, "Payments are not set up yet.");
-  }
-  const Stripe = require("stripe");
+// Firebase Admin (auth + database), created once per function instance.
+let firebaseDeps = null;
+function getFirebase(env = process.env) {
+  if (firebaseDeps) return firebaseDeps;
+  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, "Payments are not set up yet.");
   // firebase-admin v13+ has only the modular API (no admin.apps / admin.credential).
   const { initializeApp, getApps, cert } = require("firebase-admin/app");
   const { getAuth } = require("firebase-admin/auth");
@@ -246,7 +248,20 @@ function getDeps() {
     credential: cert(creds),
     databaseURL: env.FIREBASE_DATABASE_URL || "https://mexican-train-24ffd-default-rtdb.firebaseio.com",
   });
-  realDeps = { stripe: new Stripe(env.STRIPE_SECRET_KEY), auth: getAuth(app), db: getDatabase(app), env };
+  firebaseDeps = { auth: getAuth(app), db: getDatabase(app) };
+  return firebaseDeps;
+}
+
+// Real dependencies, created once per function instance.
+let realDeps = null;
+function getDeps() {
+  if (realDeps) return realDeps;
+  const env = process.env;
+  if (!env.STRIPE_SECRET_KEY || !env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new HttpError(503, "Payments are not set up yet.");
+  }
+  const Stripe = require("stripe");
+  realDeps = { stripe: new Stripe(env.STRIPE_SECRET_KEY), ...getFirebase(env), env };
   return realDeps;
 }
 
@@ -254,4 +269,4 @@ function makeHandler(fn) {
   return wrap((event) => fn(event, getDeps()));
 }
 
-module.exports = { createCheckout, confirmCheckout, handleWebhook, restorePurchase, getPrice, currentTier, makeHandler, wrap, HttpError, APP_TAG };
+module.exports = { createCheckout, confirmCheckout, handleWebhook, restorePurchase, getPrice, currentTier, grant, requireUser, parseBody, header, getFirebase, makeHandler, wrap, HttpError, APP_TAG };

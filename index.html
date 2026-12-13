@@ -556,6 +556,32 @@ function fb(){
 // the price function: $4.99 Founding Player for the first 200 buyers, then $7.99.
 const GNP_PRICE_DEFAULT = { tier:"founder", label:"$4.99", founderSpotsLeft:null };
 
+// Running inside the iOS app? (the Capacitor shell in mobile/ loads this same page)
+// There, Game Night+ is sold with Apple in-app purchase (RevenueCat), never Stripe.
+const IS_IOS_APP = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform==="function"
+  && window.Capacitor.isNativePlatform() && window.Capacitor.getPlatform?.()==="ios");
+if(IS_IOS_APP) document.documentElement.classList.add("ios-app");
+
+// RevenueCat, configured once with the Firebase uid as its app user ID, so the server
+// can ask RevenueCat whether this exact account owns Game Night+.
+let _iap = null, _iapUid = null;
+async function getIap(key, uid){
+  if(!IS_IOS_APP) throw new Error("In-app purchase is only available in the iOS app.");
+  if(!key) throw new Error("Game Night+ isn't available in the App Store yet. Please try again later.");
+  if(!_iap){
+    _iapUid = uid;
+    _iap = (async()=>{
+      const P = window.Capacitor.registerPlugin("Purchases");
+      await P.configure({ apiKey:key, appUserID:uid });
+      return P;
+    })().catch(e=>{ _iap=null; throw e; });
+  }
+  const P = await _iap;
+  if(uid && _iapUid!==uid){ await P.logIn({ appUserID:uid }); _iapUid=uid; }
+  return P;
+}
+const iapCancelled = e => e && (e.code==="1"||e.code===1||e.userCancelled||e.data?.userCancelled);
+
 // Call one of our Netlify functions as the signed-in Firebase user.
 async function callFn(name, body){
   const u = fb().auth.currentUser;
@@ -654,10 +680,24 @@ function App(){
   const [accountEmail,setAccountEmail] = useState("");
   const [emailSentTo,setEmailSentTo]   = useState(null);
   const [emailBusy,setEmailBusy]       = useState(false);
-  const [gnpPrice,setGnpPrice]         = useState(GNP_PRICE_DEFAULT);
+  // In the iOS app the price comes from the App Store (StoreKit), in the buyer's currency.
+  const [gnpPrice,setGnpPrice]         = useState(IS_IOS_APP?{tier:"ios",label:"",founderSpotsLeft:null}:GNP_PRICE_DEFAULT);
+  const [iosCfg,setIosCfg]             = useState(null); // {key, product} for RevenueCat
+  const iosProductRef = useRef(null);
   useEffect(()=>{
-    fetch('/.netlify/functions/price').then(r=>r.ok?r.json():null).then(p=>{ if(p&&p.label) setGnpPrice(p); }).catch(()=>{});
+    fetch('/.netlify/functions/price').then(r=>r.ok?r.json():null).then(p=>{
+      if(!p) return;
+      if(IS_IOS_APP) setIosCfg({key:p.iosKey||null, product:p.iosProduct||"gamenightplus_lifetime"});
+      else if(p.label) setGnpPrice(p);
+    }).catch(()=>{});
   },[]);
+  useEffect(()=>{
+    if(!IS_IOS_APP||!iosCfg?.key||!currentUser) return;
+    getIap(iosCfg.key,currentUser.uid)
+      .then(P=>P.getProducts({productIdentifiers:[iosCfg.product]}))
+      .then(r=>{ const prod=r?.products?.[0]; if(prod){ iosProductRef.current=prod; setGnpPrice({tier:"ios",label:prod.priceString,founderSpotsLeft:null}); } })
+      .catch(e=>console.warn('App Store product load failed:',e));
+  },[iosCfg,currentUser]);
   const fileRef = useRef();
   const photoRef = useRef();
   const recapRef = useRef();
@@ -801,6 +841,44 @@ function App(){
       alert(e.message);
       setCheckoutBusy(false);
     }
+  }
+
+  // iOS app: buy with Apple, then have the server check RevenueCat and record Pro.
+  async function buyInApp(){
+    if(checkoutBusy) return;
+    setCheckoutBusy(true); setAccountMsg(null);
+    try{
+      const P=await getIap(iosCfg?.key,currentUser?.uid);
+      let prod=iosProductRef.current;
+      if(!prod){
+        const r=await P.getProducts({productIdentifiers:[iosCfg.product]});
+        prod=r?.products?.[0];
+      }
+      if(!prod) throw new Error("Game Night+ isn't available in the App Store right now. Please try again later.");
+      await P.purchaseStoreProduct({product:prod});
+      setAccountMsg({text:"Unlocking Game Night+…",tone:'good'});
+      const r=await callFn('confirm-iap');
+      setAccountMsg(r.pro
+        ?{text:r.tier==="founder"?"Welcome, Founding Player! Game Night+ is on. 🎉":"Game Night+ is on. Enjoy! 🎉",tone:'good'}
+        :{text:"Apple is still finishing your purchase. Tap Restore purchases in a minute.",tone:'good'});
+    }catch(e){
+      if(!iapCancelled(e)){ console.warn('In-app purchase failed:',e); setAccountMsg({text:e?.message||"The purchase didn't go through. Please try again.",tone:'bad'}); }
+    }
+    setCheckoutBusy(false);
+  }
+  async function restoreInApp(){
+    if(checkoutBusy) return;
+    setCheckoutBusy(true); setAccountMsg({text:"Checking your App Store purchases…",tone:'good'});
+    try{
+      const P=await getIap(iosCfg?.key,currentUser?.uid);
+      await P.restorePurchases();
+      const r=await callFn('confirm-iap');
+      setAccountMsg(r.pro?{text:"Game Night+ is on this phone. 🎉",tone:'good'}:{text:"We didn't find a Game Night+ purchase for this Apple ID.",tone:'bad'});
+    }catch(e){
+      console.warn('Restore failed:',e);
+      setAccountMsg({text:e?.message||"Restore didn't work. Please try again.",tone:'bad'});
+    }
+    setCheckoutBusy(false);
   }
 
   async function sendSignInLink(){
@@ -1693,7 +1771,7 @@ function App(){
                 <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif"}}>★ Game Night+ feature</span>
                 <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:C.dark,marginTop:10,marginBottom:6}}>Camera Pip Counting</div>
                 <div style={{fontSize:13,color:C.muted,marginBottom:18,lineHeight:1.55}}>Point your camera at your remaining tiles and let the app count the pips instantly. Available with Game Night+.</div>
-                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+ · {gnpPrice.label}</button>
+                <button onClick={()=>{setUpgradeFrom('counter');navigate('upgrade');}} style={{...btnStyle(`linear-gradient(135deg, ${C.gold}, ${C.coral})`),width:"100%",fontSize:15,padding:"14px",borderRadius:50,color:C.dark,fontWeight:900,marginBottom:10}}>★ Upgrade to Game Night+{gnpPrice.label?` · ${gnpPrice.label}`:""}</button>
                 <button onClick={()=>setCameraMode(false)} style={{background:"none",border:`1.5px solid ${C.muted}44`,color:C.muted,borderRadius:50,padding:"11px",width:"100%",fontSize:14,fontWeight:700,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>Use manual counting instead</button>
               </>
             ):(
@@ -2743,12 +2821,20 @@ function App(){
               <div style={{color:C.muted,fontSize:13,marginTop:2}}>one-time · no subscription</div>
               {gnpPrice.tier==='founder'&&<div style={{display:"inline-block",marginTop:8,background:"#fff8e8",border:"1px solid #FFD670",color:"#8a5a00",borderRadius:50,padding:"4px 12px",fontSize:12,fontWeight:800}}>⭐ Founding Player price{gnpPrice.founderSpotsLeft!=null?` · ${gnpPrice.founderSpotsLeft} spots left`:""} · then $7.99</div>}
             </div>
-            <button onClick={startCheckout} disabled={checkoutBusy} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)",opacity:checkoutBusy?0.7:1}}>{checkoutBusy?"Opening secure checkout…":"Upgrade to Game Night+"}</button>
-            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe · 30-day refund · <a href="/legal.html" style={{color:C.muted}}>Terms & privacy</a></div>
+            <button onClick={IS_IOS_APP?buyInApp:startCheckout} disabled={checkoutBusy} style={{...btnStyle("linear-gradient(135deg, #c07800, #e8a020)"),width:"100%",fontSize:17,padding:"18px",borderRadius:50,fontWeight:900,letterSpacing:0.5,boxShadow:"0 6px 24px rgba(192,120,0,0.35)",opacity:checkoutBusy?0.7:1}}>{checkoutBusy?(IS_IOS_APP?"One moment…":"Opening secure checkout…"):"Upgrade to Game Night+"}</button>
+            {IS_IOS_APP
+              ?<div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>One-time purchase through the App Store · <a href="/legal.html" style={{color:C.muted}}>Terms & privacy</a></div>
+              :<div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:8}}>Secure payment by Stripe · 30-day refund · <a href="/legal.html" style={{color:C.muted}}>Terms & privacy</a></div>}
             <button onClick={()=>goBack()} style={{display:"block",width:"100%",background:"none",border:"none",color:C.muted,fontSize:14,fontWeight:600,fontFamily:"'Nunito',sans-serif",cursor:"pointer",padding:"14px 8px",textAlign:"center"}}>No thanks</button>
           </>}
           {/* Email account: save Pro to an email (buyers) or restore it on another phone */}
-          {(()=>{
+          {IS_IOS_APP&&(
+            <div style={{textAlign:"center",marginTop:4}}>
+              {!isPro&&<button onClick={restoreInApp} disabled={checkoutBusy} style={{background:"none",border:"none",color:C.muted,textDecoration:"underline",fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif",cursor:"pointer",padding:"8px"}}>Restore purchases</button>}
+            </div>
+          )}
+          {/* The email sign-in link opens in Safari, not the app, so the iOS app uses Restore purchases instead. */}
+          {!IS_IOS_APP&&(()=>{
             const signedInEmail=currentUser&&!currentUser.isAnonymous?currentUser.email:null;
             if(signedInEmail) return(
               <div style={{background:"#fff",borderRadius:18,padding:"14px 16px",boxShadow:"0 2px 12px rgba(0,0,0,0.06)",marginTop:8,fontSize:13,color:C.dark,lineHeight:1.5}}>
