@@ -194,6 +194,8 @@ function decKeys(obj){ const o={}; Object.entries(obj||{}).forEach(([k,v])=>{ o[
 // Convert a game snapshot from Firebase so the app can index by real player names.
 // The game this phone is playing, so a reload goes straight back to the scorecard.
 const CURRENT_GAME_KEY="mxt-current-game";
+// Free players see this many recent games in their history; Game Night+ sees them all.
+const FREE_HISTORY_GAMES=3;
 function rememberGame(code,name){
   try{
     if(code) localStorage.setItem(CURRENT_GAME_KEY,JSON.stringify({code,name}));
@@ -1870,10 +1872,10 @@ function App(){
           {!isPro&&!skipUpsell&&(
             <div style={{background:"rgba(255,255,255,0.06)",border:`1px solid ${C.gold}44`,borderRadius:20,padding:"20px 18px",textAlign:"center",marginBottom:4}}>
               <span style={{background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,color:C.dark,borderRadius:50,padding:"3px 12px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif",letterSpacing:0.5}}>Game Night+</span>
-              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:"#fff",marginTop:10,marginBottom:4}}>Save this game forever</div>
-              <div style={{fontSize:13,color:"rgba(255,255,255,0.6)",marginBottom:14,lineHeight:1.5}}>Upgrade to keep your history, stats and squads.</div>
+              <div style={{fontFamily:"'Fredoka One',cursive",fontSize:20,color:"#fff",marginTop:10,marginBottom:4}}>Keep every game, not just the last 3</div>
+              <div style={{fontSize:13,color:"rgba(255,255,255,0.6)",marginBottom:14,lineHeight:1.5}}>Free shows your last 3 games. Game Night+ unlocks your whole history.</div>
               <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:14}}>
-                {["Full game history & stats","Camera pip counting"].map(f=>(
+                {["Camera pip counting","Your full game history","Premium themes"].map(f=>(
                   <div key={f} style={{display:"flex",alignItems:"center",gap:8}}>
                     <div style={{width:20,height:20,borderRadius:"50%",background:`linear-gradient(135deg, ${C.gold}, ${C.coral})`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:11}}>✓</div>
                     <span style={{fontSize:13,color:"rgba(255,255,255,0.8)",fontWeight:600,textAlign:"left"}}>{f}</span>
@@ -2207,7 +2209,7 @@ function App(){
           </div>
           :<button onClick={()=>{setUpgradeFrom('welcome');navigate('upgrade');}} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 14px",borderRadius:12,background:`${C.gold}18`,border:"none",cursor:"pointer",marginBottom:28}}>
             <span style={{fontSize:14,color:C.gold}}>★</span>
-            <span style={{color:C.gold,fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif"}}>Game Night+ saves your stats forever —</span>
+            <span style={{color:C.gold,fontSize:13,fontWeight:700,fontFamily:"'Nunito',sans-serif"}}>Camera pip counting + your full history —</span>
             <span style={{color:C.gold,fontSize:13,fontWeight:900,fontFamily:"'Nunito',sans-serif",textDecoration:"underline"}}>learn more</span>
           </button>}
         <button onClick={saveProfile} disabled={!canSubmit} style={{...btnStyle(canSubmit?`linear-gradient(135deg, ${C.teal}, #1a5f82)`:"#555"),width:"100%",maxWidth:320,fontSize:18,padding:"17px",borderRadius:50,opacity:canSubmit?1:0.5,cursor:canSubmit?"pointer":"not-allowed"}}>
@@ -2435,6 +2437,12 @@ function App(){
       gamesPlayed:userProfile.gamesPlayed||0,wins:userProfile.wins||0,totalScore:userProfile.totalScore||0,
       gameHistory:Array.isArray(userProfile.gameHistory)?userProfile.gameHistory:Object.values(userProfile.gameHistory||{}),
     }:viewingPlayer;
+    // Free players see their last few games; Game Night+ shows all of them.
+    // Every game is still saved for free players, so upgrading unlocks the older ones.
+    const histAll=pl.gameHistory||[];
+    const histLimit=isMyProfile&&!isPro?FREE_HISTORY_GAMES:10;
+    const histShown=histAll.slice(-histLimit);
+    const histLocked=isMyProfile&&!isPro?histAll.length-histShown.length:0;
     const plSquads=squads.filter(s=>s.members?.includes(pl.name));
     const avgScore=pl.gamesPlayed>0?Math.round((pl.totalScore||0)/pl.gamesPlayed):0;
     const pIdx=pl.avatarIdx??0;
@@ -2530,10 +2538,10 @@ function App(){
                 <div style={{padding:"12px 16px",borderBottom:"1px solid #f0f0f0"}}>
                   <div style={{fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:0.5}}>Recent Games</div>
                 </div>
-                {(pl.gameHistory||[]).length===0&&(
+                {histAll.length===0&&(
                   <div style={{textAlign:"center",padding:"24px",color:C.muted,fontSize:13}}>No games recorded yet.</div>
                 )}
-                {(pl.gameHistory||[]).slice(-10).reverse().map((g,i,arr)=>{
+                {histShown.slice().reverse().map((g,i,arr)=>{
                   const isWin=g.placement===1;
                   const canView=!!g.scores;
                   return(
@@ -2560,6 +2568,16 @@ function App(){
                     </div>
                   );
                 })}
+                {histLocked>0&&(
+                  <button onClick={()=>{setUpgradeFrom('profile');navigate('upgrade');}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"12px 16px",border:"none",borderTop:"1px solid #f0f0f0",background:`${C.gold}14`,cursor:"pointer",fontFamily:"'Nunito',sans-serif",textAlign:"left"}}>
+                    <span style={{fontSize:18}}>🔒</span>
+                    <div style={{flex:1}}>
+                      <div style={{fontWeight:800,fontSize:14,color:C.dark}}>{histLocked} older {histLocked===1?"game":"games"} saved</div>
+                      <div style={{fontSize:12,color:C.muted,marginTop:1}}>Unlock your full history with Game Night+</div>
+                    </div>
+                    <span style={{color:"#9a6800",fontSize:13,fontWeight:900,flexShrink:0}}>Unlock →</span>
+                  </button>
+                )}
               </div>
               {/* Squads */}
               <div style={{background:"#fff",borderRadius:16,overflow:"hidden",boxShadow:"0 2px 8px rgba(0,0,0,0.05)"}}>
@@ -2779,7 +2797,7 @@ function App(){
 
   // ── UPGRADE ────────────────────────────────────────────────────────────────
   if(screen==="upgrade"){
-    const features=["Full game history & stats","Squads synced to your account","Camera pip counting","Recover your profile on any device"];
+    const features=["Camera pip counting: snap your tiles, skip the math","Your full game history (free shows the last 3)","Premium themes","Use it on all your phones with your email"];
     return(
       <Screen style={{background:C.bg}}>
         <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
@@ -2788,8 +2806,8 @@ function App(){
             <button onClick={()=>goBack()} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:34,height:34,borderRadius:"50%",fontSize:18,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>←</button>
             <span style={{background:"rgba(255,255,255,0.25)",color:"#fff",borderRadius:50,padding:"4px 14px",fontSize:11,fontWeight:900,fontFamily:"'Nunito',sans-serif",letterSpacing:0.5}}>Game Night+</span>
           </div>
-          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>{isPro?(isFounder?"You're a Founding Player":"You have Game Night+"):"Save every game night forever"}</div>
-          <div style={{color:"rgba(255,255,255,0.85)",fontSize:13,marginTop:4,lineHeight:1.5}}>{isPro?"Thanks for supporting Game Night+. Everything below is unlocked.":"Upgrade once. Keep your history, stats and squads on any device."}</div>
+          <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:"#fff",lineHeight:1.1}}>{isPro?(isFounder?"You're a Founding Player":"You have Game Night+"):"Count faster. Remember every game."}</div>
+          <div style={{color:"rgba(255,255,255,0.85)",fontSize:13,marginTop:4,lineHeight:1.5}}>{isPro?"Thanks for supporting Game Night+. Everything below is unlocked.":"One-time upgrade. Camera counting, your whole history and every theme."}</div>
           <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"absolute",top:14,right:14}}/>
         </div>
         <ColorBar colors={skin.bar}/>
