@@ -8,6 +8,7 @@
 //   STRIPE_PRICE_ID_STANDARD optional  price_... for the standard price ($7.99); else inline 799 cents
 //   FOUNDER_LIMIT            optional  default 200 Founding Player sales, then the standard price
 //   FOUNDERS_OPEN            optional  set to "false" to end Founding Player early (App Store launch)
+//   STRIPE_MANAGED_PAYMENTS  optional  "true" = Stripe is merchant of record (Managed Payments)
 //   STRIPE_WEBHOOK_SECRET    optional  whsec_... ; enables the webhook (backup for closed tabs, refunds)
 
 const TIERS = {
@@ -126,7 +127,7 @@ async function createCheckout(event, { stripe, auth, db, env }) {
   const t = TIERS[tier];
   const lineItem = env[t.priceEnv]
     ? { price: env[t.priceEnv], quantity: 1 }
-    : { quantity: 1, price_data: { currency: "usd", unit_amount: t.cents, product_data: { name: t.name, description: "One-time unlock. Game history, stats, squads, camera pip counting, all themes." } } };
+    : { quantity: 1, price_data: { currency: "usd", unit_amount: t.cents, product_data: { name: t.name, description: "One-time unlock. Game history, stats, squads, camera pip counting, all themes.", tax_code: env.STRIPE_TAX_CODE || "txcd_10103000" } } };
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
@@ -137,6 +138,9 @@ async function createCheckout(event, { stripe, auth, db, env }) {
     ...(user.email && user.email_verified ? { customer_email: user.email } : {}),
     customer_creation: "always",
     allow_promotion_codes: true,
+    // Managed Payments: Stripe is merchant of record (sales tax, fraud, disputes, payment support).
+    // Needs it switched on in the Stripe Dashboard and an eligible tax code on the product.
+    ...(env.STRIPE_MANAGED_PAYMENTS === "true" ? { managed_payments: { enabled: true } } : {}),
     success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/?checkout=cancel`,
   });

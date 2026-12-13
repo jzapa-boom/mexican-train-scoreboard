@@ -212,3 +212,12 @@ test("checkout: a test key never sells on the live site", async () => {
   const r2 = await run(P.createCheckout, post(null, "tok:u1", { origin: "https://deploy-preview-5--mexican-train-scoreboard.netlify.app" }), { stripe, auth: fakeAuth, db: fakeDb(), env: { STRIPE_SECRET_KEY: "sk_test_x" } });
   assert.equal(r2.status, 200);
 });
+
+test("checkout: Managed Payments only when switched on", async () => {
+  let stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env });
+  assert.equal(stripe.created[0].managed_payments, undefined);
+  stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_MANAGED_PAYMENTS: "true" } });
+  assert.deepEqual(stripe.created[0].managed_payments, { enabled: true });
+});
