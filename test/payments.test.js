@@ -221,3 +221,18 @@ test("checkout: Managed Payments only when switched on", async () => {
   await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_MANAGED_PAYMENTS: "true" } });
   assert.deepEqual(stripe.created[0].managed_payments, { enabled: true });
 });
+
+test("checkout: live key uses live price IDs and 'live' Managed Payments; test key ignores both", async () => {
+  const both = { STRIPE_PRICE_ID_FOUNDER: "price_test_f", STRIPE_PRICE_ID_FOUNDER_LIVE: "price_live_f", STRIPE_MANAGED_PAYMENTS: "live" };
+  let stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, ...both, STRIPE_SECRET_KEY: "sk_live_x" } });
+  assert.equal(stripe.created[0].line_items[0].price, "price_live_f");
+  assert.deepEqual(stripe.created[0].managed_payments, { enabled: true });
+  stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, ...both, STRIPE_SECRET_KEY: "sk_test_x", ALLOW_TEST_CHECKOUT_ON_LIVE: "true" } });
+  assert.equal(stripe.created[0].line_items[0].price, "price_test_f");
+  assert.equal(stripe.created[0].managed_payments, undefined);
+  stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_PRICE_ID_FOUNDER: "price_test_f", STRIPE_SECRET_KEY: "sk_live_x" } });
+  assert.equal(stripe.created[0].line_items[0].price_data.unit_amount, 499);
+});
