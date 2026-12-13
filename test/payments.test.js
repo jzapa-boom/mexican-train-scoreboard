@@ -238,3 +238,10 @@ test("checkout: live key uses live price IDs and 'live' Managed Payments; test k
   await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_PRICE_ID_FOUNDER: "price_test_f", STRIPE_SECRET_KEY: "sk_live_x" } });
   assert.equal(stripe.created[0].line_items[0].price_data.unit_amount, 499);
 });
+
+test("checkout: a restricted live key (rk_live_) counts as live", async () => {
+  const stripe = fakeStripe();
+  await run(P.createCheckout, post(null, "tok:u1"), { stripe, auth: fakeAuth, db: fakeDb(), env: { ...env, STRIPE_PRICE_ID_FOUNDER: "price_test_f", STRIPE_PRICE_ID_FOUNDER_LIVE: "price_live_f", STRIPE_MANAGED_PAYMENTS: "live", STRIPE_SECRET_KEY: "rk_live_x" } });
+  assert.equal(stripe.created[0].line_items[0].price, "price_live_f");
+  assert.deepEqual(stripe.created[0].managed_payments, { enabled: true });
+});
