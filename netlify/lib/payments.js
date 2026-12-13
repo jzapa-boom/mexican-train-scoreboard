@@ -129,12 +129,13 @@ async function createCheckout(event, { stripe, auth, db, env }) {
   // With a test key, the live site would hand out Pro for the 4242 test card. Keep test
   // checkouts to previews until the live key is set (or ALLOW_TEST_CHECKOUT_ON_LIVE=true).
   const liveSite = env.SITE_URL || env.URL || DEFAULT_SITE;
-  if (String(env.STRIPE_SECRET_KEY || "").startsWith("sk_test_") && origin === liveSite && env.ALLOW_TEST_CHECKOUT_ON_LIVE !== "true") {
+  if (/^(sk|rk)_test_/.test(String(env.STRIPE_SECRET_KEY || "")) && origin === liveSite && env.ALLOW_TEST_CHECKOUT_ON_LIVE !== "true") {
     throw new HttpError(503, "Game Night+ purchases open very soon. Thanks for your patience!");
   }
   const tier = await currentTier(db, env);
   const t = TIERS[tier];
-  const isLive = String(env.STRIPE_SECRET_KEY || "").startsWith("sk_live_");
+  // Secret (sk_) or restricted (rk_) key; restricted keys are what the Stripe dashboard now suggests.
+  const isLive = /^(sk|rk)_live_/.test(String(env.STRIPE_SECRET_KEY || ""));
   const priceId = isLive ? env[t.priceEnv + "_LIVE"] : env[t.priceEnv];
   const managed = env.STRIPE_MANAGED_PAYMENTS === "true" || (env.STRIPE_MANAGED_PAYMENTS === "live" && isLive);
   const lineItem = priceId
