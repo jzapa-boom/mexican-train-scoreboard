@@ -64,11 +64,13 @@ async function requireUser(event, auth) {
 // deploy previews / branch deploys (<name>--<site>.netlify.app). Netlify's URL and
 // DEPLOY_PRIME_URL are build-time only, so the site host can also come from SITE_URL.
 const DEFAULT_SITE = "https://mexican-train-scoreboard.netlify.app";
+// Custom domain(s) that serve the same site.
+const OWN_ORIGINS = ["https://mextrainscore.com", "https://www.mextrainscore.com"];
 function siteOrigin(event, env) {
   const fromHeader = header(event, "origin") || "";
   const site = env.SITE_URL || env.URL || DEFAULT_SITE;
   const host = new URL(site).host;
-  const allowed = [site, env.DEPLOY_PRIME_URL, env.DEPLOY_URL, "http://localhost:8888"].filter(Boolean);
+  const allowed = [site, DEFAULT_SITE, ...OWN_ORIGINS, env.DEPLOY_PRIME_URL, env.DEPLOY_URL, "http://localhost:8888"].filter(Boolean);
   if (allowed.includes(fromHeader)) return fromHeader;
   if (fromHeader.startsWith("https://") && /^[a-z0-9-]+--/.test(fromHeader.slice(8)) && fromHeader.slice(8).replace(/^[a-z0-9-]+--/, "") === host) return fromHeader;
   return site;
