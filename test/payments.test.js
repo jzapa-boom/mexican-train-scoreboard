@@ -203,6 +203,9 @@ test("checkout: returns to the deploy preview it came from, never to another sit
   assert.ok((await mk("https://deploy-preview-5--mexican-train-scoreboard.netlify.app")).startsWith("https://deploy-preview-5--mexican-train-scoreboard.netlify.app/?checkout=success"));
   assert.ok((await mk("https://mexican-train-scoreboard.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
   assert.ok((await mk("https://evil--mexican-train-scoreboard.netlify.app.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
+  assert.ok((await mk("https://mextrainscore.com")).startsWith("https://mextrainscore.com/?"));
+  assert.ok((await mk("https://www.mextrainscore.com")).startsWith("https://www.mextrainscore.com/?"));
+  assert.ok((await mk("https://mextrainscore.com.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
   assert.ok((await mk("https://x--other-site.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
 });
 
