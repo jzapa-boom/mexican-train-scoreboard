@@ -2884,7 +2884,7 @@ function App(){
 
   // ── UPGRADE ────────────────────────────────────────────────────────────────
   if(screen==="upgrade"){
-    const features=["Camera pip counting: snap your tiles, skip the math","Your full game history (free shows the last 3)","Premium themes","Use it on all your phones with your email"];
+    const features=["Camera pip counting: snap your tiles, skip the math","Your full game history (free shows the last 3)","Premium themes",IS_IOS_APP?"Restore it on any iPhone with your Apple ID":"Use it on all your phones with your email"];
     return(
       <Screen style={{background:C.bg}}>
         <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
