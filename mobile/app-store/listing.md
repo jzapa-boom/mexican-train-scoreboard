@@ -34,7 +34,7 @@ Made by a family that plays every holiday. Questions or ideas: mextraingamenight
 **Support URL:** https://mextrainscore.com/legal.html#contact
 **Marketing URL:** https://mextrainscore.com/about
 **Privacy Policy URL:** https://mextrainscore.com/legal.html#privacy
-**Copyright:** 2026 Juan Carlos Zapata
+**Copyright:** 2026 ZAI Limitless
 **Age rating:** 4+ (no objectionable content; no unrestricted web access; no gambling)
 
 ## App Review notes
