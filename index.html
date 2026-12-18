@@ -547,8 +547,10 @@ function ColorBar({colors}){
 
 const btnStyle=(bg,extra={})=>({background:bg,color:"#fff",border:"none",borderRadius:16,padding:"15px 28px",fontSize:16,fontWeight:800,fontFamily:"'Nunito',sans-serif",cursor:"pointer",WebkitAppearance:"none",minHeight:48,...extra});
 
+// No top padding here: each screen's colored header adds env(safe-area-inset-top) itself, so
+// the header color runs up behind the iPhone status bar instead of leaving a light strip.
 function Screen({children,style={},fixed=false}){
-  return<div className={fixed?"dvh-full":"dvh-min"} style={{paddingTop:"env(safe-area-inset-top)",paddingBottom:"env(safe-area-inset-bottom)",paddingLeft:"env(safe-area-inset-left)",paddingRight:"env(safe-area-inset-right)",fontFamily:"'Nunito',sans-serif",overflowX:"hidden",...style}}>{children}</div>;
+  return<div className={fixed?"dvh-full":"dvh-min"} style={{paddingBottom:"env(safe-area-inset-bottom)",paddingLeft:"env(safe-area-inset-left)",paddingRight:"env(safe-area-inset-right)",fontFamily:"'Nunito',sans-serif",overflowX:"hidden",...style}}>{children}</div>;
 }
 
 function BottomBar({children}){
@@ -2884,7 +2886,7 @@ function App(){
 
   // ── UPGRADE ────────────────────────────────────────────────────────────────
   if(screen==="upgrade"){
-    const features=["Camera pip counting: snap your tiles, skip the math","Your full game history (free shows the last 3)","Premium themes","Use it on all your phones with your email"];
+    const features=["Camera pip counting: snap your tiles, skip the math","Your full game history (free shows the last 3)","Premium themes",IS_IOS_APP?"Restore it on any iPhone with your Apple ID":"Use it on all your phones with your email"];
     return(
       <Screen style={{background:C.bg}}>
         <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
