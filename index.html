@@ -546,8 +546,28 @@ function IconProfile({size=20,color="currentColor"}){return<svg width={size} hei
 function IconHelp({size=20,color="currentColor"}){return<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{display:"block",flexShrink:0}}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>;}
 // ── Components ─────────────────────────────────────────────────────────────
 // Domino renders a single half-tile (square) using the exact SVG spec
-function Domino({value,size=80,selected=false,count=0,onClick,colors=PIP_COLOR}){
+function Domino({value,size=80,selected=false,count=0,onClick,onSwipeLeft,colors=PIP_COLOR}){
   const pc=colors[value]??"#222";
+  // Swipe left on a tile = take one away. Short horizontal drag, not a tap or a scroll.
+  const swipe=useRef(null);
+  const [slide,setSlide]=useState(0);
+  const onPointerDown=onSwipeLeft?e=>{swipe.current={x:e.clientX,y:e.clientY,id:e.pointerId,swiped:false};}:undefined;
+  const onPointerMove=onSwipeLeft?e=>{
+    const t=swipe.current;if(!t||t.id!==e.pointerId)return;
+    const dx=e.clientX-t.x,dy=e.clientY-t.y;
+    if(dx<0&&Math.abs(dx)>Math.abs(dy))setSlide(Math.max(dx,-28));else setSlide(0);
+  }:undefined;
+  const onPointerUp=onSwipeLeft?e=>{
+    const t=swipe.current;setSlide(0);if(!t||t.id!==e.pointerId)return;
+    const dx=e.clientX-t.x,dy=e.clientY-t.y;
+    if(dx<=-25&&Math.abs(dx)>Math.abs(dy)*1.2){t.swiped=true;onSwipeLeft();}
+    else swipe.current=null;
+  }:undefined;
+  const onPointerCancel=onSwipeLeft?()=>{swipe.current=null;setSlide(0);}:undefined;
+  const handleClick=onClick?e=>{
+    if(swipe.current&&swipe.current.swiped){swipe.current=null;return;}
+    swipe.current=null;onClick(e);
+  }:undefined;
   const isBlank=value===0;
   const r=value>=10?5.4:6;
   const data=DOMINO_PIPS[value]??{L:[],R:[]};
@@ -556,8 +576,8 @@ function Domino({value,size=80,selected=false,count=0,onClick,colors=PIP_COLOR})
   const w=size;
   const h=Math.round(size/aspect);
   return(
-    <div onClick={onClick} style={{position:"relative",display:"inline-block",cursor:onClick?"pointer":"default",WebkitUserSelect:"none",userSelect:"none"}}>
-      <div style={{width:w,height:h,background:selected?(isBlank?"#fff8e1":"#fffaf0"):"#fff",border:`3px solid ${selected?(isBlank?C.gold:pc):"#e4e4e4"}`,boxShadow:selected?`0 0 0 3px ${isBlank?C.gold:pc}44, 0 6px 20px ${isBlank?C.gold:pc}28`:"0 2px 8px rgba(0,0,0,0.07)",borderRadius:size*0.1,transition:"transform 0.12s, box-shadow 0.12s",transform:selected?"scale(1.06)":"scale(1)",minWidth:44,minHeight:44,overflow:"hidden"}}>
+    <div onClick={handleClick} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} style={{position:"relative",display:"inline-block",cursor:onClick?"pointer":"default",WebkitUserSelect:"none",userSelect:"none",touchAction:onSwipeLeft?"pan-y":undefined}}>
+      <div style={{width:w,height:h,translate:slide?`${slide}px 0`:undefined,background:selected?(isBlank?"#fff8e1":"#fffaf0"):"#fff",border:`3px solid ${selected?(isBlank?C.gold:pc):"#e4e4e4"}`,boxShadow:selected?`0 0 0 3px ${isBlank?C.gold:pc}44, 0 6px 20px ${isBlank?C.gold:pc}28`:"0 2px 8px rgba(0,0,0,0.07)",borderRadius:size*0.1,transition:"transform 0.12s, box-shadow 0.12s",transform:selected?"scale(1.06)":"scale(1)",minWidth:44,minHeight:44,overflow:"hidden"}}>
         <svg width="100%" height="100%" viewBox="38 26 67.5 68" style={{display:"block"}}>
           <path d={LEFT_PATH} fill="none" stroke="#e4e4e4" strokeWidth="0.5"/>
           {isBlank
@@ -1407,6 +1427,9 @@ function App(){
   function toggleDomino(val){
     setSelected(prev=>({...prev,[val]:(prev[val]||0)>=13?0:(prev[val]||0)+1}));
   }
+  function removeDomino(val){
+    setSelected(prev=>({...prev,[val]:Math.max(0,(prev[val]||0)-1)}));
+  }
 
   async function handlePhoto(e){
     const file=e.target.files?.[0];
@@ -2029,13 +2052,14 @@ function App(){
         )}
         {!cameraMode&&(
           <div style={{margin:"12px 12px 0",background:skin.cardBg||"#fff",borderRadius:20,padding:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)"}}>
-            <div style={{fontSize:11,fontWeight:800,color:C.muted,textAlign:"center",textTransform:"uppercase",letterSpacing:1.5,marginBottom:12}}>Tap to add · tap again to increase count · tap at 13 to reset</div>
+            <div style={{fontSize:11,fontWeight:800,color:C.muted,textAlign:"center",textTransform:"uppercase",letterSpacing:1.5,marginBottom:12}}>Tap to add · tap again for more · swipe left to take one away</div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(70px, 1fr))",gap:8,justifyItems:"center"}}>
               {tiles.map(val=>(
                 <Domino key={val} value={val} size={70} colors={pipColors}
                   selected={(selected[val]||0)>0}
                   count={selected[val]||0}
                   onClick={()=>toggleDomino(val)}
+                  onSwipeLeft={()=>removeDomino(val)}
                 />
               ))}
             </div>
@@ -3382,7 +3406,7 @@ function App(){
   if(screen==="help"){
     const tips=[
       {title:"Starting a game",text:"Tap 'New Game', set up your players and domino set, then share the 4-letter code so others can join from their own phone."},
-      {title:"Scoring your tiles",text:"At the end of each round, tap SCORE to count your remaining tiles. Tap each tile value to add it — tap again to increase count. Blank tiles count as 50 points."},
+      {title:"Scoring your tiles",text:"At the end of each round, tap SCORE to count your remaining tiles. Tap each tile value to add it — tap again to increase count, swipe left on a tile to take one away. Blank tiles count as 50 points."},
       {title:"Camera scoring",text:"Switch to the Camera tab in the scoring screen and take a photo of your remaining tiles. The app counts the pips on your phone. Works best with tiles flat, face up, in good light."},
       {title:"Host scoring",text:"The host can score on behalf of players who can't reach their phone. Players can toggle this permission when they join, or tap 'Host: on/off' on the scorecard."},
       {title:"Invite more players",text:"During a game, tap the INVITE pill in the scorecard header to share a link. Anyone who opens it lands directly on the join screen with your code pre-filled."},
