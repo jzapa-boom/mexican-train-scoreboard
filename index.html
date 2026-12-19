@@ -31,6 +31,23 @@
     input,textarea{-webkit-user-select:text;user-select:text;}
     .dvh-full{height:100vh;height:100dvh;}
     .dvh-min{min-height:100vh;min-height:100dvh;}
+    /* Score screen on short phones: the big score is already in the header, so drop the
+       bar's score row and tighten padding to give the tiles more room. */
+    @media (max-height:740px){
+      .score-bar-total{display:none !important;}
+      .score-bar-card{padding:8px 10px !important;}
+    }
+    /* Short screens (iPhone SE/mini in Safari): tighten the chrome around the tiles. */
+    @media (max-height:640px){
+      .score-head{padding-top:calc(env(safe-area-inset-top) + 10px) !important;padding-bottom:10px !important;}
+      .score-toggle{margin:8px 10px 0 !important;}
+      .score-toggle-btn{min-height:36px !important;padding:6px 0 !important;}
+      .score-card{margin:8px 10px 0 !important;padding:10px !important;}
+      .score-hint{margin-bottom:4px !important;font-size:10px !important;letter-spacing:1px !important;}
+      .score-sum{margin-top:6px !important;padding:6px 12px !important;}
+      .score-colors-link{margin-top:2px !important;padding:4px !important;}
+      .score-bottom-bar{padding-top:8px !important;padding-bottom:calc(8px + env(safe-area-inset-bottom)) !important;}
+    }
     :root{
       --sat:env(safe-area-inset-top,0px);
       --sab:env(safe-area-inset-bottom,0px);
@@ -557,7 +574,7 @@ function Domino({value,size=80,selected=false,count=0,onClick,colors=PIP_COLOR})
   const h=Math.round(size/aspect);
   return(
     <div onClick={onClick} style={{position:"relative",display:"inline-block",cursor:onClick?"pointer":"default",WebkitUserSelect:"none",userSelect:"none"}}>
-      <div style={{width:w,height:h,background:selected?(isBlank?"#fff8e1":"#fffaf0"):"#fff",border:`3px solid ${selected?(isBlank?C.gold:pc):"#e4e4e4"}`,boxShadow:selected?`0 0 0 3px ${isBlank?C.gold:pc}44, 0 6px 20px ${isBlank?C.gold:pc}28`:"0 2px 8px rgba(0,0,0,0.07)",borderRadius:size*0.1,transition:"transform 0.12s, box-shadow 0.12s",transform:selected?"scale(1.06)":"scale(1)",minWidth:44,minHeight:44,overflow:"hidden"}}>
+      <div style={{width:w,height:h,background:selected?(isBlank?"#fff8e1":"#fffaf0"):"#fff",border:`3px solid ${selected?(isBlank?C.gold:pc):"#e4e4e4"}`,boxShadow:selected?`0 0 0 3px ${isBlank?C.gold:pc}44, 0 6px 20px ${isBlank?C.gold:pc}28`:"0 2px 8px rgba(0,0,0,0.07)",borderRadius:size*0.1,transition:"transform 0.12s, box-shadow 0.12s",transform:selected?"scale(1.06)":"scale(1)",minWidth:Math.min(44,w),minHeight:Math.min(44,h),overflow:"hidden"}}>
         <svg width="100%" height="100%" viewBox="38 26 67.5 68" style={{display:"block"}}>
           <path d={LEFT_PATH} fill="none" stroke="#e4e4e4" strokeWidth="0.5"/>
           {isBlank
@@ -567,6 +584,42 @@ function Domino({value,size=80,selected=false,count=0,onClick,colors=PIP_COLOR})
         </svg>
       </div>
       {count>0&&<div style={{position:"absolute",top:-9,right:-9,width:24,height:24,borderRadius:"50%",background:C.coral,color:"#fff",fontSize:13,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 2px 6px rgba(0,0,0,0.25)",border:"2px solid #fff"}}>{count}</div>}
+    </div>
+  );
+}
+
+// Tile grid for the score screen that sizes the tiles to fit the space left between the
+// header and the Submit bar, so the whole set shows without scrolling. Tiles shrink down
+// to 38px (still an easy tap target); below that the area scrolls instead.
+function FitTileGrid({count,children,gap=8,maxSize=70,minSize=38}){
+  const ref=useRef(null);
+  const [fit,setFit]=useState({size:maxSize,cols:4});
+  useEffect(()=>{
+    const grid=ref.current; if(!grid) return;
+    const scroller=grid.closest(".score-scroll"), inner=grid.closest(".score-scroll-inner");
+    function measure(){
+      const w=grid.clientWidth; if(!w) return;
+      // columns: as many 70px tiles as fit across, at least 4
+      const cols=Math.max(4,Math.min(count,Math.floor((w+gap)/(maxSize+gap))));
+      const rows=Math.ceil(count/cols);
+      let size=Math.floor((w-gap*(cols-1))/cols);
+      if(scroller&&inner){
+        const other=inner.offsetHeight-grid.offsetHeight;      // everything except the tiles
+        const avail=scroller.clientHeight-other-gap;            // room for the tiles (+ top room for count badges)
+        size=Math.min(size,Math.floor((avail-gap*(rows-1))/rows/(68/67.5)));
+      }
+      size=Math.max(minSize,Math.min(maxSize,size));
+      setFit(f=>(f.size===size&&f.cols===cols)?f:{size,cols});
+    }
+    measure();
+    const ro=window.ResizeObserver?new ResizeObserver(measure):null;
+    if(ro){ ro.observe(grid); scroller&&ro.observe(scroller); inner&&ro.observe(inner); }
+    window.addEventListener("resize",measure);
+    return()=>{ ro&&ro.disconnect(); window.removeEventListener("resize",measure); };
+  },[count,gap,maxSize,minSize]);
+  return(
+    <div ref={ref} style={{display:"grid",gridTemplateColumns:`repeat(${fit.cols}, 1fr)`,gap,justifyItems:"center",paddingTop:gap}}>
+      {children(fit.size)}
     </div>
   );
 }
@@ -645,8 +698,8 @@ function Screen({children,style={},fixed=false}){
   return<div className={fixed?"dvh-full":"dvh-min"} style={{paddingBottom:"env(safe-area-inset-bottom)",paddingLeft:"env(safe-area-inset-left)",paddingRight:"env(safe-area-inset-right)",fontFamily:"'Nunito',sans-serif",overflowX:"hidden",...style}}>{children}</div>;
 }
 
-function BottomBar({children}){
-  return<div style={{position:"sticky",bottom:0,paddingBottom:"calc(12px + env(safe-area-inset-bottom))",paddingTop:12,paddingLeft:"max(14px, env(safe-area-inset-left))",paddingRight:"max(14px, env(safe-area-inset-right))",background:"rgba(242,244,248,0.97)",backdropFilter:"blur(12px)",WebkitBackdropFilter:"blur(12px)",borderTop:"1px solid rgba(0,0,0,0.05)",boxSizing:"border-box",width:"100%"}}>{children}</div>;
+function BottomBar({children,className}){
+  return<div className={className} style={{position:"sticky",bottom:0,flexShrink:0,zIndex:5,paddingBottom:"calc(12px + env(safe-area-inset-bottom))",paddingTop:12,paddingLeft:"max(14px, env(safe-area-inset-left))",paddingRight:"max(14px, env(safe-area-inset-right))",background:"rgba(242,244,248,0.97)",backdropFilter:"blur(12px)",WebkitBackdropFilter:"blur(12px)",borderTop:"1px solid rgba(0,0,0,0.05)",boxSizing:"border-box",width:"100%"}}>{children}</div>;
 }
 
 // ── localStorage helper ────────────────────────────────────────────────────
@@ -1965,9 +2018,11 @@ function App(){
     const pIdx=players.indexOf(targetPlayer);
     const scoringForOther=targetPlayer!==myName;
     return(
-      <Screen style={{background:C.bg}}>
+      // Fixed-height layout: header and the Submit bar stay put, only the tiles scroll,
+      // so Submit is always on screen whatever the phone size.
+      <Screen fixed style={{background:C.bg,display:"flex",flexDirection:"column",overflow:"hidden"}}>
         <SlideMenu open={menuOpen} onClose={()=>setMenuOpen(false)} currentUser={currentUser} userProfile={userProfile} allPlayers={allPlayers} isPro={isPro} isFounder={isFounder} skin={skin} navigate={navigate} setUpgradeFrom={setUpgradeFrom} setProfileFrom={setProfileFrom} setSquadsFrom={setSquadsFrom} setRulesFrom={setRulesFrom} setRulesTab={setRulesTab} setViewingPlayer={setViewingPlayer} screen={screen}/>
-        <div style={{background:`linear-gradient(135deg, ${AVATAR_BG[pIdx%AVATAR_BG.length]}cc, #FF70A6)`,padding:"calc(env(safe-area-inset-top) + 18px) 18px 18px",display:"flex",alignItems:"center",gap:13,position:"relative",paddingRight:54}}>
+        <div className="score-head" style={{flexShrink:0,background:`linear-gradient(135deg, ${AVATAR_BG[pIdx%AVATAR_BG.length]}cc, #FF70A6)`,padding:"calc(env(safe-area-inset-top) + 18px) 18px 18px",display:"flex",alignItems:"center",gap:13,position:"relative",paddingRight:54}}>
           <button onClick={()=>{setEditingRound(null);setScoringFor("");goBack();}} style={{background:"rgba(255,255,255,0.22)",border:"none",color:"#fff",width:40,height:40,borderRadius:"50%",fontSize:18,cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>←</button>
           <div onClick={()=>goToProfile(targetPlayer)} style={{flexShrink:0,cursor:"pointer"}}><Avatar name={targetPlayer} {...avatarProps(targetPlayer,pIdx)} size={48}/></div>
           <div style={{flex:1,minWidth:0}}>
@@ -1986,9 +2041,11 @@ function App(){
           <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"absolute",top:14,right:14}}/>
         </div>
         <ColorBar colors={skin.bar}/>
-        <div style={{display:"flex",margin:"12px 12px 0",background:"#fff",borderRadius:14,padding:4,boxShadow:"0 2px 10px rgba(0,0,0,0.06)"}}>
+        <div className="score-scroll" style={{flex:1,minHeight:0,overflowY:"auto",WebkitOverflowScrolling:"touch"}}>
+        <div className="score-scroll-inner" style={{paddingBottom:12,display:"flow-root"}}>
+        <div className="score-toggle" style={{display:"flex",margin:"12px 12px 0",background:"#fff",borderRadius:14,padding:4,boxShadow:"0 2px 10px rgba(0,0,0,0.06)"}}>
           {[["Tap Tiles",false],["Camera",true]].map(([label,cam])=>(
-            <button key={label} onClick={()=>{setCameraMode(cam);if(!cam)setCameraScore(null);else if(window.PipCounter)window.PipCounter.preload().catch(()=>{});}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
+            <button key={label} className="score-toggle-btn" onClick={()=>{setCameraMode(cam);if(!cam)setCameraScore(null);else if(window.PipCounter)window.PipCounter.preload().catch(()=>{});}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
               {cam?<IconCamera size={18} color={cameraMode===cam?"#fff":C.muted}/>:<IconFinger size={18} color={cameraMode===cam?"#fff":C.muted}/>}
               {label}
             </button>
@@ -2028,31 +2085,34 @@ function App(){
           </div>
         )}
         {!cameraMode&&(
-          <div style={{margin:"12px 12px 0",background:skin.cardBg||"#fff",borderRadius:20,padding:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)"}}>
-            <div style={{fontSize:11,fontWeight:800,color:C.muted,textAlign:"center",textTransform:"uppercase",letterSpacing:1.5,marginBottom:12}}>Tap to add · tap again to increase count · tap at 13 to reset</div>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(70px, 1fr))",gap:8,justifyItems:"center"}}>
-              {tiles.map(val=>(
-                <Domino key={val} value={val} size={70} colors={pipColors}
+          <div className="score-card" style={{margin:"12px 12px 0",background:skin.cardBg||"#fff",borderRadius:20,padding:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)"}}>
+            <div className="score-hint" style={{fontSize:11,fontWeight:800,color:C.muted,textAlign:"center",textTransform:"uppercase",letterSpacing:1.5,marginBottom:12}}>Tap to add · tap again to increase count · tap at 13 to reset</div>
+            <FitTileGrid count={tiles.length}>
+              {size=>tiles.map(val=>(
+                <Domino key={val} value={val} size={size} colors={pipColors}
                   selected={(selected[val]||0)>0}
                   count={selected[val]||0}
                   onClick={()=>toggleDomino(val)}
                 />
               ))}
+            </FitTileGrid>
+            {/* Always takes the same space, so the tiles don't resize on the first tap */}
+            <div className="score-sum" style={{marginTop:12,padding:"9px 14px",background:"#f7f8fa",borderRadius:10,fontSize:13,color:C.muted,textAlign:"center",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+              {Object.entries(selected).some(([,c])=>c>0)
+                ?<>{Object.entries(selected).filter(([,c])=>c>0).map(([v,c])=>`${c}×[${Number(v)===0?"50pts":v}]`).join(" + ")} = <strong style={{color:C.dark}}>{score}</strong></>
+                :"Tap the tiles left in your hand"}
             </div>
-            {Object.entries(selected).some(([,c])=>c>0)&&(
-              <div style={{marginTop:12,padding:"9px 14px",background:"#f7f8fa",borderRadius:10,fontSize:13,color:C.muted,textAlign:"center"}}>
-                {Object.entries(selected).filter(([,c])=>c>0).map(([v,c])=>`${c}×[${Number(v)===0?"50pts":v}]`).join(" + ")} = <strong style={{color:C.dark}}>{score}</strong>
-              </div>
-            )}
-            <button onClick={()=>{if(isPro)navigate("settings");else{setUpgradeFrom("pip_colors_counter");navigate("upgrade");}}}
+            <button className="score-colors-link" onClick={()=>{if(isPro)navigate("settings");else{setUpgradeFrom("pip_colors_counter");navigate("upgrade");}}}
               style={{display:"block",margin:"10px auto 0",background:"none",border:"none",color:C.muted,fontSize:12,fontWeight:700,fontFamily:"'Nunito',sans-serif",textDecoration:"underline",cursor:"pointer",padding:"6px"}}>
               🎨 Colors don't match your dominoes?{isPro?" Change them":" Match them with Game Night+"}
             </button>
           </div>
         )}
-        <BottomBar>
-          <div style={{background:"#fff",borderRadius:18,padding:"12px 14px",boxShadow:"0 2px 12px rgba(0,0,0,0.07)",boxSizing:"border-box",width:"100%"}}>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+        </div>
+        </div>
+        <BottomBar className="score-bottom-bar">
+          <div className="score-bar-card" style={{background:"#fff",borderRadius:18,padding:"12px 14px",boxShadow:"0 2px 12px rgba(0,0,0,0.07)",boxSizing:"border-box",width:"100%"}}>
+            <div className="score-bar-total" style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
               <div style={{fontSize:11,color:C.muted,fontWeight:700,textTransform:"uppercase",letterSpacing:1}}>Round Score</div>
               <div style={{fontFamily:"'Fredoka One',cursive",fontSize:36,color:C.dark,lineHeight:1}}>{score}</div>
             </div>
