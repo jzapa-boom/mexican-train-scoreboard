@@ -302,7 +302,14 @@ function rememberGame(code,name){
 }
 function decodeGame(data){
   if(!data) return data;
-  return {...data, scores:decKeys(data.scores), playerUids:decKeys(data.playerUids), playerPrefs:decKeys(data.playerPrefs)};
+  let scores=decKeys(data.scores);
+  // A game the host ended early counts only its finished rounds. Drop anything from
+  // later rounds (including a score someone submitted just as the game was ended).
+  if(data.endedEarly&&scores){
+    const keep=new Set((data.roundsList??[]).slice(0,data.roundsPlayed??0).map(p=>String((data.startPip??12)-p)));
+    scores=Object.fromEntries(Object.entries(scores).map(([n,r])=>[n,Object.fromEntries(Object.entries(r??{}).filter(([k])=>keep.has(k)))]));
+  }
+  return {...data, scores, playerUids:decKeys(data.playerUids), playerPrefs:decKeys(data.playerPrefs)};
 }
 
 // ── Skins ─────────────────────────────────────────────────────────────────
@@ -772,6 +779,8 @@ function App(){
   const [cameraError,setCameraError] = useState(null);
   const [copied,setCopied]           = useState(false);
   const [editingRound,setEditingRound] = useState(null);
+  const [endConfirm,setEndConfirm]     = useState(false);
+  const [endingGame,setEndingGame]     = useState(false);
   const [rulesTab,setRulesTab]         = useState('deal');
   const [rulesFrom,setRulesFrom]       = useState('setup');
   const [isPro,setIsPro]               = useState(false);
@@ -1095,6 +1104,9 @@ function App(){
   // The host can score for themselves, for anyone without the app (no phone has claimed
   // that name), and for anyone who switched on "Allow host to score for me".
   const canScoreFor  = n=>n===myName||(isHost&&(n===gameData?.hostName||!gameData?.playerUids?.[n]||gameData?.playerPrefs?.[n]?.allowHostScore===true));
+  // Rounds everyone has scored. While a game is on, that's every round before the current one.
+  const roundsList   = gameData?.roundsList??[];
+  const roundsDone   = gameData?.endedEarly?(gameData.roundsPlayed??0):Math.max(0,roundsList.indexOf(currentRound));
 
   async function createGame(){
     const names=setupPlayers.map(p=>p.name.trim()).filter(Boolean);
@@ -1199,6 +1211,38 @@ function App(){
         alert('Could not submit score: '+(err.message||'Unknown error'));
       }
     }
+  }
+
+  // Host ends the game before the last round (people are tired). Only finished rounds
+  // count: scores already entered for the round in progress are dropped, so nobody is
+  // ahead or behind just because they scored first. Every phone then goes to Game Over
+  // through the live listener, and stats count it like any finished game.
+  async function endGameEarly(){
+    if(!gameCode||endingGame) return;
+    setEndingGame(true);
+    try{
+      const res=await fb().runTransaction(fb().ref(fb().db,`games/${gameCode}`),cur=>{
+        if(!cur||cur.status!=="active") return; // already over
+        const list=cur.roundsList??[];
+        const idx=list.indexOf(cur.currentRound);
+        if(idx<1) return; // no finished round yet
+        const ridx=String((cur.startPip??12)-cur.currentRound);
+        for(const k of Object.keys(cur.scores??{})){ if(cur.scores[k]) delete cur.scores[k][ridx]; }
+        cur.status="done";
+        cur.endedEarly=true;
+        cur.roundsPlayed=idx;
+        return cur;
+      });
+      if(res.committed){
+        const v=res.snapshot.val()||{};
+        track("game_finished",{players:(v.players??[]).length,rounds:v.roundsPlayed,rounds_planned:(v.roundsList??[]).length,start_pip:v.startPip??12,ended_early:true});
+      }
+      setEndConfirm(false);
+    }catch(err){
+      console.error('End game failed:',err);
+      alert('Could not end the game: '+(err.message||'Unknown error'));
+    }
+    setEndingGame(false);
   }
 
   // Records each linked player's stats exactly once per game.
@@ -1936,7 +1980,41 @@ function App(){
           <div style={{textAlign:"center",padding:"8px 4px 4px",fontSize:12,color:C.muted,fontWeight:600}}>
             lower score wins · rounds scored out of {startPip}
           </div>
+          {isHost&&roundsDone>0&&(
+            <div style={{textAlign:"center",padding:"6px 4px 10px"}}>
+              <button onClick={()=>setEndConfirm(true)} style={{background:"none",border:"none",color:C.coral,fontSize:13,fontWeight:800,fontFamily:"'Nunito',sans-serif",textDecoration:"underline",cursor:"pointer",padding:"8px 12px",touchAction:"manipulation"}}>
+                End game now
+              </button>
+            </div>
+          )}
         </div>
+        {endConfirm&&(()=>{
+          // Standings as they'd finish: finished rounds only.
+          const keep=new Set(roundsList.slice(0,roundsDone).map(p=>String(startPip-p)));
+          const done=Object.fromEntries(players.map(n=>[n,Object.entries(scores[n]??{}).filter(([k])=>keep.has(k)).reduce((a,[,v])=>a+(v||0),0)]));
+          const order=[...players].sort((a,b)=>done[a]-done[b]);
+          const tie=order.length>1&&done[order[0]]===done[order[1]];
+          const partial=players.some(n=>scores[n]?.[String(roundIdx)]!=null);
+          return(
+            <div onClick={()=>!endingGame&&setEndConfirm(false)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:50,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+              <div onClick={e=>e.stopPropagation()} style={{background:"#fff",width:"100%",maxWidth:480,borderRadius:"22px 22px 0 0",padding:"22px 20px calc(18px + env(safe-area-inset-bottom))",boxSizing:"border-box",textAlign:"center"}}>
+                <div style={{fontFamily:"'Fredoka One',cursive",fontSize:24,color:C.dark,marginBottom:6}}>End the game now?</div>
+                <div style={{fontSize:14,color:C.muted,lineHeight:1.5,marginBottom:14}}>
+                  The {roundsDone} finished round{roundsDone===1?"":"s"} count{roundsDone===1?"s":""}{partial?<>. Scores already entered for round {currentRound} won't count</>:null}.
+                </div>
+                <div style={{background:`${C.gold}22`,borderRadius:14,padding:"12px 14px",marginBottom:18,fontWeight:800,color:C.dark,fontSize:15}}>
+                  🏆 {tie?`${order.filter(n=>done[n]===done[order[0]]).join(" & ")} tie`:`${order[0]} wins`} with {done[order[0]]}
+                </div>
+                <button onClick={endGameEarly} disabled={endingGame} style={{...btnStyle(`linear-gradient(135deg, ${C.coral}, ${C.pink})`),width:"100%",borderRadius:50,opacity:endingGame?0.7:1,marginBottom:10}}>
+                  {endingGame?"Ending…":"End game & show results"}
+                </button>
+                <button onClick={()=>setEndConfirm(false)} disabled={endingGame} style={{width:"100%",padding:"13px",borderRadius:50,border:"2px solid #e8e8e8",background:"#fff",color:C.dark,fontWeight:800,fontSize:15,fontFamily:"'Nunito',sans-serif",cursor:"pointer",minHeight:48}}>
+                  Keep playing
+                </button>
+              </div>
+            </div>
+          );
+        })()}
         {/* Always-visible bottom bar */}
         <div style={{paddingBottom:"calc(12px + env(safe-area-inset-bottom))",paddingTop:12,paddingLeft:"max(14px, env(safe-area-inset-left))",paddingRight:"max(14px, env(safe-area-inset-right))",background:"rgba(242,244,248,0.97)",borderTop:"1px solid rgba(0,0,0,0.05)",boxSizing:"border-box",width:"100%",flexShrink:0}}>
           <div style={{display:"flex",gap:8}}>
@@ -2075,7 +2153,7 @@ function App(){
         <HamburgerBtn onOpen={()=>setMenuOpen(true)} style={{position:"fixed",top:"calc(env(safe-area-inset-top) + 14px)",right:16,zIndex:10}}/>
         <div style={{fontSize:64,marginBottom:8}}>🎉</div>
         <div style={{fontFamily:"'Fredoka One',cursive",fontSize:38,color:C.gold,lineHeight:1,marginBottom:4}}>Game Over!</div>
-        <div style={{color:"rgba(255,255,255,0.6)",fontSize:16,marginBottom:32}}>Final Results</div>
+        <div style={{color:"rgba(255,255,255,0.6)",fontSize:16,marginBottom:32}}>{gameData.endedEarly?`Final Results · ended after ${roundsDone} of ${roundsList.length} rounds`:"Final Results"}</div>
         {rank.map((name,i)=>(
           <div key={name} style={{width:"100%",maxWidth:360,display:"flex",alignItems:"center",gap:14,padding:"14px 18px",marginBottom:10,borderRadius:20,background:i===0?"rgba(255,215,0,0.15)":"rgba(255,255,255,0.07)",border:i===0?`2px solid ${C.gold}44`:"1px solid rgba(255,255,255,0.09)"}}>
             <div style={{fontFamily:"'Fredoka One',cursive",fontSize:28,color:i===0?C.gold:"rgba(255,255,255,0.3)",width:32}}>{i===0?"🏆":i+1}</div>
