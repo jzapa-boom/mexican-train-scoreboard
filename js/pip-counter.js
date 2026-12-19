@@ -33,6 +33,32 @@
     return m;
   }
 
+  // Tile surface around a candidate pip, read from a thin ring just outside it.
+  // Returns the ring's median and 75th percentile brightness. A plain average
+  // failed on tiles with many pips (9s, 11s, 12s), where the ring also crosses
+  // neighbouring pips, the divider bar or the tile edge, and on tiles in shade.
+  function ringStats(cv, img, cx, cy, radius, thickness) {
+    var pad = radius + Math.ceil(thickness / 2) + 2;
+    var x0 = Math.max(0, cx - pad), y0 = Math.max(0, cy - pad);
+    var x1 = Math.min(img.cols, cx + pad + 1), y1 = Math.min(img.rows, cy + pad + 1);
+    if (x1 <= x0 || y1 <= y0) return { median: 0, high: 0, slices: [] };
+    var rect = new cv.Rect(x0, y0, x1 - x0, y1 - y0);
+    var roi = img.roi(rect).clone();
+    var mask = cv.Mat.zeros(rect.height, rect.width, cv.CV_8UC1);
+    cv.circle(mask, new cv.Point(cx - x0, cy - y0), radius, new cv.Scalar(255), thickness);
+    var v = [], slices = [[], [], [], [], [], [], [], []];
+    var md = mask.data, rd = roi.data, w = rect.width;
+    for (var i = 0; i < md.length; i++) {
+      if (!md[i]) continue;
+      var a = Math.atan2(Math.floor(i / w) + y0 - cy, (i % w) + x0 - cx);
+      v.push(rd[i]);
+      slices[Math.floor(((a + Math.PI) / (2 * Math.PI)) * 8) & 7].push(rd[i]);
+    }
+    roi.delete(); mask.delete();
+    return { median: pct(v, 0.5), high: pct(v, 0.75), slices: slices.map(function (sl) { return pct(sl, 0.75); }) };
+  }
+  function pct(v, p) { if (!v.length) return 0; v.sort(function (a, b) { return a - b; }); return v[Math.floor(v.length * p)]; }
+
   // Pip size depends on how close the photo was taken, and Hough only looks for
   // pips 10-25px wide. So we count at many working sizes. Sizes that are wrong for
   // the photo find far fewer pips; among the sizes that find close to the most, we
@@ -88,9 +114,14 @@
         for (var k = 0; k + 2 < d.length; k += 3) {
           var cx = Math.trunc(d[k]), cy = Math.trunc(d[k + 1]), r = Math.trunc(d[k + 2]);
           if (cy >= h || cx >= w) continue;
-          var ringMean = circleMean(cv, L, cx, cy, r + 8, 4);   // tile surface around the pip
+          var ring = ringStats(cv, L, cx, cy, r + 8, 4);   // tile surface around the pip
           var pipMean = circleMean(cv, L, cx, cy, Math.max(1, r - 2), -1); // the pip itself
-          if (ringMean > 140 && pipMean < ringMean - 15) {
+          // A pip needs bright tile around it (a tile in shade still reads ~120+),
+          // must be clearly darker than that tile (wood grain or glare at a tile
+          // edge isn't), and must have tile on at least 6 of 8 sides (a dark area
+          // that only touches a tile at one corner doesn't).
+          var lit = ring.slices.filter(function (b) { return b > (pipMean + ring.high) / 2; }).length;
+          if (ring.median > 110 && pipMean < ring.median - 30 && lit >= 6) {
             var key = Math.floor(cx / GRID_SIZE) + "," + Math.floor(cy / GRID_SIZE);
             if (!votes[key]) votes[key] = { pos: [cx, cy, r], votes: 0 };
             votes[key].votes++;
