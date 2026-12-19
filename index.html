@@ -65,20 +65,20 @@
     .color-bar-seg:nth-child(6){animation-delay:275ms}
     @keyframes slideIn{from{transform:translateX(-100%);opacity:0}to{transform:translateX(0);opacity:1}}
     @keyframes slideInRight{from{transform:translateX(100%)}to{transform:translateX(0)}}
-    /* Score screen hints: little looping demos of "tap = +1" and "swipe left = -1". */
+    /* Score screen hints: little demos (play twice, then rest as still pictures) of "tap = +1" and "swipe left = -1". */
     @keyframes hintTapFinger{0%,20%,100%{transform:translate(0,0) scale(1)}8%{transform:translate(0,2px) scale(0.86)}}
     @keyframes hintTapTile{0%,20%,100%{transform:scale(1)}8%{transform:scale(0.9)}}
     @keyframes hintPlus{0%,6%{opacity:0;transform:translateY(2px)}12%{opacity:1;transform:translateY(-2px)}45%{opacity:1;transform:translateY(-5px)}60%,100%{opacity:0;transform:translateY(-7px)}}
     @keyframes hintSwipeFinger{0%,10%{transform:translateX(5px);opacity:0}18%{transform:translateX(5px);opacity:1}48%{transform:translateX(-9px);opacity:1}60%,100%{transform:translateX(-9px);opacity:0}}
     @keyframes hintSwipeTile{0%,18%{transform:translateX(0)}48%{transform:translateX(-5px)}62%,100%{transform:translateX(0)}}
     @keyframes hintMinus{0%,44%{opacity:0;transform:translateY(2px)}52%{opacity:1;transform:translateY(-2px)}80%{opacity:1;transform:translateY(-5px)}92%,100%{opacity:0;transform:translateY(-7px)}}
-    .hint-tap-finger{animation:hintTapFinger 1.6s ease-in-out infinite;transform-origin:50% 0}
-    .hint-tap-tile{animation:hintTapTile 1.6s ease-in-out infinite}
-    .hint-plus{animation:hintPlus 1.6s ease-out infinite}
-    .hint-swipe-finger{animation:hintSwipeFinger 1.8s ease-in-out infinite}
-    .hint-swipe-tile{animation:hintSwipeTile 1.8s ease-in-out infinite}
-    .hint-minus{animation:hintMinus 1.8s ease-out infinite}
-    /* First-time coach on the first tile: tap (+1), then swipe left (-1), looping. */
+    .hint-tap-finger{animation:hintTapFinger 1.6s ease-in-out 2;transform-origin:50% 0}
+    .hint-tap-tile{animation:hintTapTile 1.6s ease-in-out 2}
+    .hint-plus{animation:hintPlus 1.6s ease-out 2}
+    .hint-swipe-finger{animation:hintSwipeFinger 1.8s ease-in-out 2}
+    .hint-swipe-tile{animation:hintSwipeTile 1.8s ease-in-out 2}
+    .hint-minus{animation:hintMinus 1.8s ease-out 2}
+    /* First-time coach on the first tile: tap (+1), then swipe left (-1), twice, then it fades out. */
     @keyframes coachFinger{0%{opacity:0;transform:translate(6px,10px) scale(1)}8%{opacity:1;transform:translate(0,0) scale(1)}14%{transform:translate(0,3px) scale(0.85)}20%{transform:translate(0,0) scale(1)}40%{opacity:1;transform:translate(10px,0) scale(1)}46%{transform:translate(10px,3px) scale(0.9)}70%{opacity:1;transform:translate(-26px,3px) scale(0.9)}80%,100%{opacity:0;transform:translate(-26px,3px) scale(0.9)}}
     @keyframes coachPlus{0%,13%{opacity:0;transform:translateY(4px)}18%{opacity:1;transform:translateY(0)}34%{opacity:1;transform:translateY(-8px)}42%,100%{opacity:0;transform:translateY(-12px)}}
     @keyframes coachMinus{0%,66%{opacity:0;transform:translateY(4px)}72%{opacity:1;transform:translateY(0)}86%{opacity:1;transform:translateY(-8px)}94%,100%{opacity:0;transform:translateY(-12px)}}
@@ -88,9 +88,9 @@
       .score-hint{gap:6px !important}
       .score-hint-pill{font-size:11px !important;padding:3px 9px 3px 4px !important;gap:5px !important}
     }
-    .coach-finger{animation:coachFinger 3.2s ease-in-out infinite}
-    .coach-plus{animation:coachPlus 3.2s ease-out infinite}
-    .coach-minus{animation:coachMinus 3.2s ease-out infinite}
+    .coach-finger{animation:coachFinger 3.2s ease-in-out 2 forwards}
+    .coach-plus{animation:coachPlus 3.2s ease-out 2 forwards}
+    .coach-minus{animation:coachMinus 3.2s ease-out 2 forwards}
     @media (prefers-reduced-motion:reduce){
       .hint-tap-finger,.hint-tap-tile,.hint-swipe-finger,.hint-swipe-tile,.coach-finger{animation:none}
       .hint-plus,.hint-minus,.hint-swipe-finger{opacity:1;animation:none}
@@ -654,12 +654,15 @@ function MiniTile({color}){
     <svg width="12" height="12" viewBox="0 0 12 12"><circle cx="2.5" cy="2.5" r="1.7" fill={color}/><circle cx="6" cy="6" r="1.7" fill={color}/><circle cx="9.5" cy="9.5" r="1.7" fill={color}/></svg>
   </div>;
 }
-// Visual "how to count" row above the tiles: tap = +1, swipe left = -1, each with a tiny looping demo.
-function ScoreHints(){
+// Visual "how to count" row above the tiles: tap = +1, swipe left = -1, each with a tiny demo that plays twice.
+function ScoreHints({onReplay}){
+  // Tapping the hints plays them again (remount restarts the CSS animations).
+  const [run,setRun]=useState(0);
+  const replay=()=>{setRun(r=>r+1);onReplay&&onReplay();};
   const pill={display:"flex",alignItems:"center",gap:7,background:"#f4f6f9",borderRadius:50,padding:"4px 12px 4px 6px",fontSize:12,fontWeight:800,color:C.dark,fontFamily:"'Nunito',sans-serif",whiteSpace:"nowrap"};
   const badge=(bg)=>({position:"absolute",top:-7,right:-9,background:bg,color:"#fff",fontSize:9,fontWeight:900,borderRadius:8,padding:"0 4px",lineHeight:"13px",border:"1.5px solid #fff"});
   return(
-    <div className="score-hint" role="note" aria-label="Tap a tile to add one. Swipe left on a tile to take one away." style={{display:"flex",justifyContent:"center",gap:8,marginBottom:12,flexWrap:"wrap"}}>
+    <div key={run} className="score-hint" role="button" tabIndex={0} onClick={replay} aria-label="Tap a tile to add one. Swipe left on a tile to take one away. Tap here to show me again." style={{display:"flex",justifyContent:"center",gap:8,marginBottom:12,flexWrap:"wrap",cursor:"pointer"}}>
       <div className="score-hint-pill" style={pill}>
         <div style={{position:"relative",width:30,height:26,display:"flex",alignItems:"flex-start"}}>
           <div className="hint-tap-tile"><MiniTile color={C.teal}/></div>
@@ -679,8 +682,9 @@ function ScoreHints(){
     </div>
   );
 }
-// Ghost finger over the first tile showing tap (+1) then swipe left (-1). Shown until the
-// player first touches a tile; once they've swiped on this phone it stops appearing.
+// Ghost finger over the first tile showing tap (+1) then swipe left (-1), twice. Shown until the
+// player first touches a tile; once they've swiped on this phone it stops appearing on its own.
+// Tapping the hint pills always replays it.
 function CoachDemo({size}){
   const f=Math.max(22,Math.round(size*0.5));
   const tag=(bg)=>({position:"absolute",top:-4,left:"50%",marginLeft:-14,width:28,textAlign:"center",background:bg,color:"#fff",fontSize:12,fontWeight:900,borderRadius:10,lineHeight:"18px",boxShadow:"0 2px 6px rgba(0,0,0,0.2)",fontFamily:"'Nunito',sans-serif"});
@@ -2275,7 +2279,7 @@ function App(){
         )}
         {!cameraMode&&(
           <div className="score-card" style={{margin:"12px 12px 0",background:skin.cardBg||"#fff",borderRadius:20,padding:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)"}}>
-            <ScoreHints/>
+            <ScoreHints onReplay={()=>{setShowCoach(false);setTimeout(()=>setShowCoach(true),0);}}/>
             <FitTileGrid count={tiles.length}>
               {size=>tiles.map((val,i)=>(
                 <Domino key={val} value={val} size={size} colors={pipColors}
