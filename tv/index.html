@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="robots" content="noindex"/>
+  <meta name="theme-color" content="#1A1A2E"/>
+  <title>TV Scoreboard · Mexican Train Game Night</title>
+  <link rel="icon" type="image/png" href="/favicon.png"/>
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet"/>
+  <!--
+    TV board: a read-only, live scoreboard for one game, made for a TV, laptop or tablet.
+    Open /tv?code=ABCD (or /tv and type the code). It never writes to the game, so
+    everyone keeps scoring on their own phones. Sizes are in vw/vh so it fills any screen.
+  -->
+  <style>
+    *{box-sizing:border-box;}
+    html,body{margin:0;height:100%;background:#1A1A2E;color:#fff;font-family:'Nunito',sans-serif;overflow:hidden;}
+    body.idle{cursor:none;}
+    .hidden{display:none !important;}
+    .fredoka{font-family:'Fredoka One',cursive;font-weight:400;}
+    .bar{display:flex;height:0.6vh;min-height:4px;}
+    .bar span{flex:1;}
+
+    /* Enter-code screen */
+    #enter{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vh;padding:4vw;text-align:center;}
+    #enter h1{margin:0;font-size:max(28px,4.5vw);}
+    #enter p{margin:0;color:rgba(255,255,255,0.65);font-size:max(16px,1.8vw);max-width:60ch;}
+    #enter form{display:flex;gap:1.5vw;align-items:center;}
+    #codeInput{width:max(260px,26vw);font-size:max(36px,5vw);text-align:center;letter-spacing:0.15em;text-transform:uppercase;
+      padding:1vh 1vw;border-radius:2vw;border:3px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.08);color:#fff;font-family:'Fredoka One',cursive;}
+    #codeInput:focus{outline:none;border-color:#70D6FF;}
+    .btn{font-family:'Fredoka One',cursive;font-size:max(22px,2.6vw);padding:1.4vh 2.6vw;border:none;border-radius:999px;cursor:pointer;
+      background:linear-gradient(135deg,#FF9770,#FF70A6);color:#fff;}
+    .btn:focus{outline:4px solid #70D6FF;outline-offset:3px;}
+    #enterError{color:#FF9770;font-weight:800;min-height:1.5em;}
+
+    /* Board */
+    #board{height:100%;display:flex;flex-direction:column;}
+    header{display:flex;align-items:center;gap:2.5vw;padding:2.2vh 3vw 1.8vh;background:linear-gradient(135deg,#FF9770,#FF70A6);}
+    .round{display:flex;align-items:baseline;gap:1vw;}
+    .round .lbl{font-size:max(12px,1.3vw);font-weight:900;letter-spacing:0.2em;opacity:0.75;}
+    .round .num{font-size:max(40px,6.5vw);line-height:0.9;}
+    .round .of{font-size:max(13px,1.4vw);font-weight:800;opacity:0.8;}
+    .title{flex:1;min-width:0;}
+    .title .name{font-size:max(20px,2.6vw);line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .title .sub{font-size:max(12px,1.3vw);font-weight:700;opacity:0.85;margin-top:0.4vh;}
+    .join{text-align:right;background:rgba(0,0,0,0.16);border-radius:1.4vw;padding:1vh 1.4vw;}
+    .join .lbl{font-size:max(11px,1.1vw);font-weight:800;opacity:0.85;}
+    .join .code{font-size:max(24px,3.4vw);letter-spacing:0.15em;line-height:1;}
+
+    main{flex:1;min-height:0;display:flex;gap:2.5vw;padding:2.5vh 3vw 2vh;}
+    #standings{flex:0 0 36%;display:flex;flex-direction:column;gap:1.2vh;min-height:0;}
+    .row{flex:1 1 0;max-height:13vh;min-height:0;display:flex;align-items:center;gap:1.2vw;padding:0 1.4vw;border-radius:1.4vw;
+      background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.08);transition:background .4s;}
+    .row.first{background:linear-gradient(135deg,#FF9770,#FF70A6);border:none;}
+    .rank{font-size:max(18px,2.4vw);width:2.6vw;min-width:22px;text-align:center;opacity:0.9;}
+    .avatar{width:min(6vh,4.2vw);height:min(6vh,4.2vw);min-width:28px;min-height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+      font-family:'Fredoka One',cursive;font-size:max(14px,1.8vw);color:#1A1A2E;flex-shrink:0;}
+    .who{flex:1;min-width:0;}
+    .who .pname{font-size:max(16px,2.1vw);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .who .meta{font-size:max(11px,1.15vw);font-weight:700;opacity:0.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .status{font-size:max(11px,1.1vw);font-weight:900;padding:0.4vh 0.8vw;border-radius:999px;white-space:nowrap;}
+    .status.done{background:rgba(46,196,182,0.25);color:#7ff0e4;}
+    .status.wait{background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);}
+    .row.first .status.done{background:rgba(255,255,255,0.25);color:#fff;}
+    .row.first .status.wait{background:rgba(0,0,0,0.15);color:#fff;}
+    .total{font-size:max(26px,3.6vw);min-width:5.5vw;text-align:right;line-height:1;}
+
+    #gridWrap{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;}
+    table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;background:rgba(255,255,255,0.03);border-radius:1.2vw;overflow:hidden;}
+    th,td{text-align:center;padding:0;}
+    th{font-size:max(11px,1.15vw);font-weight:900;color:rgba(255,255,255,0.4);background:rgba(255,255,255,0.07);height:5vh;}
+    th.cur{color:#FFD670;background:rgba(255,214,112,0.12);}
+    th.pl{text-align:left;padding-left:1vw;width:16%;}
+    th.tot{width:9%;color:#fff;}
+    td{font-size:max(12px,1.45vw);font-weight:700;color:rgba(255,255,255,0.85);border-top:1px solid rgba(255,255,255,0.05);}
+    td.pl{text-align:left;padding-left:1vw;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    td.cur{background:rgba(255,214,112,0.07);}
+    td.tot{font-family:'Fredoka One',cursive;font-size:max(16px,2vw);color:#fff;}
+    td .win{display:inline-block;min-width:2.2vw;border-radius:0.5vw;background:#FFD670;color:#1A1A2E;font-weight:900;}
+    td .none{color:rgba(255,255,255,0.15);}
+
+    footer{display:flex;align-items:center;justify-content:space-between;padding:0 3vw 1.6vh;color:rgba(255,255,255,0.45);font-size:max(11px,1.1vw);font-weight:700;}
+    #live{display:flex;align-items:center;gap:0.6vw;}
+    #live i{width:0.8vw;height:0.8vw;min-width:8px;min-height:8px;border-radius:50%;background:#2EC4B6;display:inline-block;}
+    #live.off i{background:#FF9770;}
+    .tools{display:flex;gap:1vw;transition:opacity .4s;}
+    body.idle .tools{opacity:0;}
+    .tools button{font:inherit;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);
+      border-radius:999px;padding:0.5vh 1.2vw;cursor:pointer;}
+
+    /* Game over banner */
+    #over{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,25,0.6);pointer-events:none;}
+    #over .card{text-align:center;background:linear-gradient(135deg,#FF9770,#FF70A6);border-radius:3vw;padding:4vh 5vw;box-shadow:0 2vh 8vh rgba(0,0,0,0.5);}
+    #over .lbl{font-size:max(16px,2vw);font-weight:900;letter-spacing:0.2em;opacity:0.85;}
+    #over .winner{font-size:max(40px,6vw);line-height:1.1;margin:1vh 0;}
+    #over .pts{font-size:max(16px,2vw);font-weight:800;}
+
+    #msg{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:4vw;font-size:max(18px,2.4vw);color:rgba(255,255,255,0.75);}
+
+    /* Portrait (iPad upright, phone): stack standings above the grid. */
+    @media (orientation:portrait){
+      main{flex-direction:column;}
+      #standings{flex:0 0 auto;}
+      .row{flex:0 0 auto;height:6.5vh;}
+      #gridWrap{flex:1;}
+      table{height:auto;}
+      td{height:6vh;}
+    }
+  </style>
+</head>
+<body>
+  <div class="bar" id="topbar"></div>
+
+  <section id="enter" class="hidden">
+    <h1 class="fredoka">📺 TV Scoreboard</h1>
+    <p>Type the 4-letter game code from the phones. The scoreboard updates by itself while everyone keeps scoring on their own phone.</p>
+    <form id="enterForm" autocomplete="off">
+      <input id="codeInput" maxlength="4" placeholder="ABCD" aria-label="Game code" autocapitalize="characters" spellcheck="false"/>
+      <button class="btn" type="submit">Show</button>
+    </form>
+    <div id="enterError"></div>
+  </section>
+
+  <div id="msg" class="hidden"></div>
+
+  <section id="board" class="hidden">
+    <header>
+      <div class="round">
+        <div>
+          <div class="lbl">ROUND</div>
+          <div class="of" id="roundOf"></div>
+        </div>
+        <div class="num fredoka" id="roundNum"></div>
+      </div>
+      <div class="title">
+        <div class="name fredoka">Mexican Train Game Night</div>
+        <div class="sub" id="sub"></div>
+      </div>
+      <div class="join">
+        <div class="lbl" id="joinLbl">JOIN AT MEXTRAINSCORE.COM</div>
+        <div class="code fredoka" id="code"></div>
+      </div>
+    </header>
+    <div class="bar" id="midbar"></div>
+    <main>
+      <div id="standings"></div>
+      <div id="gridWrap"><table id="grid"></table></div>
+    </main>
+    <footer>
+      <div id="live"><i></i><span id="liveText">Live</span></div>
+      <div class="tools">
+        <button id="fsBtn" type="button">⛶ Full screen</button>
+        <button id="changeBtn" type="button">Change game</button>
+      </div>
+    </footer>
+  </section>
+
+  <div id="over" class="hidden"><div class="card">
+    <div class="lbl">GAME OVER</div>
+    <div class="winner fredoka" id="winner"></div>
+    <div class="pts" id="winnerPts"></div>
+  </div></div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyC9KM7AL-fU-4m3jgCNozJw9nJfo3R6ZfE",
+    authDomain: "mexican-train-24ffd.firebaseapp.com",
+    databaseURL: "https://mexican-train-24ffd-default-rtdb.firebaseio.com",
+    projectId: "mexican-train-24ffd",
+    storageBucket: "mexican-train-24ffd.firebasestorage.app",
+    messagingSenderId: "814922409859",
+    appId: "1:814922409859:web:008fda8495cecadbd4f8b6"
+  };
+  const fbApp = initializeApp(firebaseConfig);
+  const db = getDatabase(fbApp);
+  const auth = getAuth(fbApp);
+
+  const COLORS = ["#70D6FF","#FF70A6","#FF9770","#FFD670","#E9FF70","#2EC4B6","#b388ff","#ff8a65","#80cbc4","#f48fb1","#a5d6a7","#90caf9"];
+  const BAR = ["#70D6FF","#FF70A6","#FF9770","#FFD670","#E9FF70","#2EC4B6"];
+  const LAST_KEY = "mxt-tv-code";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  for (const id of ["topbar","midbar"]) $(id).innerHTML = BAR.map(c => `<span style="background:${c}"></span>`).join("");
+
+  // Same name decoding and "ended early" rule as the main app (index.html decodeGame).
+  const KEY_UNESC = /%(2E|23|24|2F|5B|5D|25)/gi;
+  const decKey = k => String(k).replace(KEY_UNESC, m => decodeURIComponent(m));
+  const decKeys = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [decKey(k), v]));
+  function decodeGame(d) {
+    let scores = decKeys(d.scores);
+    if (d.endedEarly) {
+      const keep = new Set((d.roundsList ?? []).slice(0, d.roundsPlayed ?? 0).map(p => String((d.startPip ?? 12) - p)));
+      scores = Object.fromEntries(Object.entries(scores).map(([n, r]) => [n, Object.fromEntries(Object.entries(r ?? {}).filter(([k]) => keep.has(k)))]));
+    }
+    return { ...d, scores };
+  }
+
+  function show(which) {
+    for (const id of ["enter","board","msg"]) $(id).classList.toggle("hidden", id !== which);
+    if (which !== "board") $("over").classList.add("hidden");
+  }
+  function message(text) { $("msg").textContent = text; show("msg"); }
+
+  let unsub = null;
+  function askForCode(err) {
+    if (unsub) { unsub(); unsub = null; }
+    show("enter");
+    $("enterError").textContent = err || "";
+    $("codeInput").value = "";
+    setTimeout(() => $("codeInput").focus(), 50);
+  }
+  $("enterForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const c = $("codeInput").value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(c)) { $("enterError").textContent = "Enter the 4-letter game code."; return; }
+    watch(c);
+  });
+  $("changeBtn").addEventListener("click", () => {
+    try { localStorage.removeItem(LAST_KEY); } catch (e) {}
+    history.replaceState({}, "", location.pathname);
+    askForCode();
+  });
+
+  function watch(code) {
+    if (unsub) unsub();
+    message("Loading game " + code + "…");
+    let first = true;
+    unsub = onValue(ref(db, `games/${code}`), snap => {
+      if (!snap.exists()) { if (first) askForCode(`No game with code ${code}. Check the code on a phone.`); return; }
+      first = false;
+      try { localStorage.setItem(LAST_KEY, code); } catch (e) {}
+      if (new URLSearchParams(location.search).get("code") !== code) history.replaceState({}, "", `${location.pathname}?code=${code}`);
+      render(code, decodeGame(snap.val()));
+      show("board");
+      keepAwake();
+    }, err => {
+      console.warn("TV board read failed:", err);
+      askForCode("Couldn't load that game. Check your internet and try again.");
+    });
+  }
+
+  function render(code, g) {
+    const startPip = g.startPip ?? 12;
+    const rounds = (g.roundsList && g.roundsList.length) ? g.roundsList : Array.from({ length: startPip + 1 }, (_, i) => startPip - i);
+    const done = g.status === "done";
+    const players = g.players ?? [];
+    const scores = g.scores ?? {};
+    const cur = g.currentRound ?? rounds[0];
+    const key = pip => String(startPip - pip);
+    const get = (n, pip) => { const v = scores[n]?.[key(pip)]; return v == null ? null : v; };
+    const total = n => Object.values(scores[n] ?? {}).reduce((a, b) => a + (b || 0), 0);
+    const wins = n => Object.values(scores[n] ?? {}).filter(s => s === 0).length;
+    const ranked = [...players].sort((a, b) => total(a) - total(b));
+    const played = g.endedEarly ? (g.roundsPlayed ?? 0) : done ? rounds.length : Math.max(0, rounds.indexOf(cur));
+    const visibleRounds = g.endedEarly ? rounds.slice(0, played) : rounds;
+
+    $("roundNum").textContent = done ? "🏁" : cur;
+    $("roundOf").textContent = done ? "FINAL" : `${rounds.indexOf(cur) + 1} OF ${rounds.length}`;
+    $("sub").textContent = `Double-${startPip} · ${players.length} players` + (done ? " · Final scores" : ` · ${played} round${played === 1 ? "" : "s"} done`);
+    $("code").textContent = code;
+    $("joinLbl").textContent = done ? "GAME CODE" : "JOIN AT MEXTRAINSCORE.COM";
+
+    // Standings: lowest total leads. Show who has scored the current round.
+    const leader = total(ranked[0]);
+    $("standings").innerHTML = ranked.map((n, i) => {
+      const t = total(n), scored = get(n, cur) !== null, idx = players.indexOf(n);
+      const status = done ? "" : `<span class="status ${scored ? "done" : "wait"}">${scored ? "✓ Scored" : "Playing…"}</span>`;
+      const meta = i === 0 ? (done ? "Winner" : "Leading") : `+${t - leader} behind`;
+      return `<div class="row${i === 0 ? " first" : ""}">
+        <div class="rank fredoka">${i === 0 ? "👑" : i + 1}</div>
+        <div class="avatar" style="background:${COLORS[idx % COLORS.length]}">${esc(String(n).trim().charAt(0).toUpperCase())}</div>
+        <div class="who"><div class="pname">${esc(n)}</div><div class="meta">${meta} · ${wins(n)} win${wins(n) === 1 ? "" : "s"}</div></div>
+        ${status}
+        <div class="total fredoka">${t}</div>
+      </div>`;
+    }).join("");
+
+    // Round-by-round grid, in seating order.
+    const head = `<tr><th class="pl">PLAYER</th>${visibleRounds.map(p => `<th class="${!done && p === cur ? "cur" : ""}">${p}</th>`).join("")}<th class="tot">TOTAL</th></tr>`;
+    const body = players.map(n => `<tr><td class="pl">${esc(n)}</td>${visibleRounds.map(p => {
+      const s = get(n, p), c = !done && p === cur ? ' class="cur"' : "";
+      return `<td${c}>${s === null ? '<span class="none">–</span>' : s === 0 ? '<span class="win">0</span>' : s}</td>`;
+    }).join("")}<td class="tot">${total(n)}</td></tr>`).join("");
+    $("grid").innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+
+    if (done && ranked.length) {
+      const best = total(ranked[0]);
+      const winners = ranked.filter(n => total(n) === best);
+      $("winner").textContent = "🏆 " + winners.join(" & ");
+      $("winnerPts").textContent = `${best} points` + (g.endedEarly ? ` · ended after ${played} round${played === 1 ? "" : "s"}` : "");
+      $("over").classList.remove("hidden");
+      clearTimeout(render.overTimer);
+      // Show the winner big, then let the final board show through.
+      render.overTimer = setTimeout(() => $("over").classList.add("hidden"), 15000);
+    } else $("over").classList.add("hidden");
+  }
+
+  // Connection dot, so a frozen board is obvious.
+  onValue(ref(db, ".info/connected"), s => {
+    const on = !!s.val();
+    $("live").classList.toggle("off", !on);
+    $("liveText").textContent = on ? "Live · updates by itself" : "Reconnecting…";
+  });
+
+  // Keep the TV/laptop/tablet screen on while the board is up.
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("board").classList.contains("hidden")) keepAwake(); });
+
+  // Full screen, and hide the buttons + mouse pointer when nobody is touching anything.
+  const fsOk = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  if (!fsOk) $("fsBtn").classList.add("hidden");
+  $("fsBtn").addEventListener("click", () => {
+    const el = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+  });
+  let idleT;
+  function wake() { document.body.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add("idle"), 4000); }
+  ["mousemove","keydown","touchstart","click"].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
+  wake();
+
+  // Start: the reads need a (throwaway, anonymous) sign-in, same as the phones.
+  message("Connecting…");
+  try {
+    await auth.authStateReady();
+    if (!auth.currentUser) await signInAnonymously(auth);
+  } catch (e) {
+    console.warn("TV sign-in failed:", e);
+    message("Couldn't connect. Check the internet connection and reload the page.");
+  }
+  if (auth.currentUser) {
+    const fromUrl = (new URLSearchParams(location.search).get("code") || "").trim().toUpperCase();
+    let last = ""; try { last = localStorage.getItem(LAST_KEY) || ""; } catch (e) {}
+    const code = /^[A-Z0-9]{4}$/.test(fromUrl) ? fromUrl : last;
+    if (code) watch(code); else askForCode();
+  }
+</script>
+</body>
+</html>
