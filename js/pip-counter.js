@@ -74,7 +74,16 @@
       if (r.count > max) max = r.count;
     }
     var near = runs.filter(function (r) { return r.count >= max * 0.8; });
-    // Prefer sizes where pips come out mid-range (11-17px). Very large working
+    // When two working sizes land on exactly the same count, that count is
+    // backed by two independent looks at the photo; take the highest such one.
+    // Misses are far more common than extras (pips at a tile edge or on a
+    // crowded tile drop out at some sizes), so the middle count can come out low.
+    var tally = {};
+    near.forEach(function (r) { tally[r.count] = (tally[r.count] || 0) + 1; });
+    var agreed = near.filter(function (r) { return tally[r.count] >= 2; })
+      .sort(function (a, b) { return b.count - a.count; });
+    if (agreed.length) return agreed[0];
+    // Otherwise prefer sizes where pips come out mid-range (11-17px). Very large working
     // sizes pick up wood grain; very small ones merge pips.
     var mid = near.filter(function (r) { return r.radius >= 11 && r.radius <= 17; });
     var good = (mid.length ? mid : near).sort(function (a, b) { return a.count - b.count; });
