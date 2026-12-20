@@ -121,8 +121,100 @@
     var ctx = canvas.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, 0, 0, w, h);
-    var r = await countPixels(ort, session, ctx.getImageData(0, 0, w, h).data, w, h);
+    var px = ctx.getImageData(0, 0, w, h).data;
+    var r = await countPixels(ort, session, px, w, h);
     r.spacing = pipSpacing(r.pips, w, h);
+    r.rgba = px; r.w = w; r.h = h;
+    return r;
+  }
+
+
+  // ---- Whole tiles only -------------------------------------------------------------
+  // Domino tiles are bright, colourless blobs. A blob that touches the photo edge and is
+  // smaller than the whole tiles in the photo is a tile cut off by the frame: its pips
+  // don't count. If there is no whole tile to compare against (one tile, white table),
+  // nothing is dropped.
+  function boxBlur(src, w, h, r) {
+    var tmp = new Float32Array(w * h), out = new Float32Array(w * h), x, y, k, acc;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      acc = 0; for (k = -r; k <= r; k++) acc += src[y * w + Math.min(w - 1, Math.max(0, x + k))];
+      tmp[y * w + x] = acc / (2 * r + 1);
+    }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      acc = 0; for (k = -r; k <= r; k++) acc += tmp[Math.min(h - 1, Math.max(0, y + k)) * w + x];
+      out[y * w + x] = acc / (2 * r + 1);
+    }
+    return out;
+  }
+  function morph(m, w, h, r, grow) {   // square dilate (grow) or erode
+    var out = new Uint8Array(w * h), x, y, dx, dy, v;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      v = grow ? 0 : 1;
+      for (dy = -r; dy <= r && v === (grow ? 0 : 1); dy++) for (dx = -r; dx <= r; dx++) {
+        var xx = x + dx, yy = y + dy, b = (xx < 0 || yy < 0 || xx >= w || yy >= h) ? (grow ? 0 : 1) : m[yy * w + xx];
+        if (grow && b) { v = 1; break; }
+        if (!grow && !b) { v = 0; break; }
+      }
+      out[y * w + x] = v;
+    }
+    return out;
+  }
+  function cutTileMask(rgba, W, H) {
+    var s = 240 / Math.max(W, H), w = Math.max(1, Math.round(W * s)), h = Math.max(1, Math.round(H * s));
+    var S = new Float32Array(w * h), V = new Float32Array(w * h), x, y, i;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {      // area-average downscale
+      var x0 = Math.floor(x / s), x1 = Math.max(x0 + 1, Math.floor((x + 1) / s)), y0 = Math.floor(y / s), y1 = Math.max(y0 + 1, Math.floor((y + 1) / s));
+      var r = 0, g = 0, b = 0, n = 0;
+      for (var yy = y0; yy < Math.min(y1, H); yy++) for (var xx = x0; xx < Math.min(x1, W); xx++) {
+        var o = (yy * W + xx) * 4; r += rgba[o]; g += rgba[o + 1]; b += rgba[o + 2]; n++;
+      }
+      r /= n; g /= n; b /= n;
+      var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      V[y * w + x] = mx / 255; S[y * w + x] = mx > 0 ? (mx - mn) / mx : 0;
+    }
+    var rad = Math.max(1, Math.round(Math.max(w, h) / 10));
+    var bg = boxBlur(boxBlur(boxBlur(V, w, h, rad), w, h, rad), w, h, rad);
+    var m = new Uint8Array(w * h);
+    for (i = 0; i < w * h; i++) m[i] = (S[i] < 0.3 && V[i] > bg[i] + 0.08) ? 1 : 0;
+    m = morph(morph(m, w, h, 2, true), w, h, 2, false);  // close: fill pip holes
+    m = morph(morph(m, w, h, 1, false), w, h, 1, true);  // open: drop specks
+    var lab = new Int32Array(w * h), comps = [], stack = [];
+    for (i = 0; i < w * h; i++) {
+      if (!m[i] || lab[i]) continue;
+      var c = { id: comps.length + 1, area: 0, edge: false }; comps.push(c);
+      lab[i] = c.id; stack.push(i);
+      while (stack.length) {
+        var p = stack.pop(), px = p % w, py = (p - px) / w; c.area++;
+        if (px === 0 || py === 0 || px === w - 1 || py === h - 1) c.edge = true;
+        for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+          var qx = px + dx, qy = py + dy;
+          if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+          var q = qy * w + qx; if (m[q] && !lab[q]) { lab[q] = c.id; stack.push(q); }
+        }
+      }
+    }
+    var inner = comps.filter(function (c) { return !c.edge && c.area > 0.003 * w * h; })
+                     .map(function (c) { return c.area; }).sort(function (a, b) { return a - b; });
+    if (!inner.length) return null;
+    var med = inner.length % 2 ? inner[inner.length >> 1] : (inner[inner.length / 2 - 1] + inner[inner.length / 2]) / 2;
+    var cut = {}, any = false;
+    comps.forEach(function (c) { if (c.edge && c.area < 0.9 * med) { cut[c.id] = true; any = true; } });
+    if (!any) return null;
+    var cm = new Uint8Array(w * h);
+    for (i = 0; i < w * h; i++) cm[i] = cut[lab[i]] ? 1 : 0;
+    cm = morph(morph(cm, w, h, 3, true), w, h, 3, false);
+    cm = morph(cm, w, h, 1, true);
+    return { mask: cm, w: w, h: h };
+  }
+  function dropCutTilePips(r, rgba, W, H) {
+    var cm = cutTileMask(rgba, W, H);
+    if (!cm) return r;
+    var keep = r.pips.filter(function (p) {
+      var x = Math.min(cm.w - 1, Math.floor(p.x * cm.w)), y = Math.min(cm.h - 1, Math.floor(p.y * cm.h));
+      return !cm.mask[y * cm.w + x];
+    });
+    r.droppedCut = r.pips.length - keep.length;
+    r.pips = keep; r.count = keep.length;
     return r;
   }
 
@@ -144,12 +236,14 @@
     // between sizes; good photos don't. Ask for a retake instead of guessing.
     var check = await countAt(ort, session, im, Math.round(side * CHECK_ZOOM / 16) * 16);
     if (!countsAgree(r.count, check.count)) r.unsure = true;
+    dropCutTilePips(r, r.rgba, r.w, r.h);
+    delete r.rgba;
     r.width = im.naturalWidth; r.height = im.naturalHeight; r.url = loaded[1].url;
     return r;
   }
 
   var api = { countFromFile: countFromFile, countPixels: countPixels, pipSpacing: pipSpacing, preload: preload,
-              countsAgree: countsAgree, CHECK_ZOOM: CHECK_ZOOM,
+              countsAgree: countsAgree, CHECK_ZOOM: CHECK_ZOOM, dropCutTilePips: dropCutTilePips,
               THRESHOLD: THRESHOLD, LONG_SIDE: LONG_SIDE };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipModel = api;
