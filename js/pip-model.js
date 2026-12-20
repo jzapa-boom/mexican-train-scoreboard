@@ -5,7 +5,8 @@
  * The model (models/pipnet.onnx, ~0.6 MB) outputs a heat map of pip centres at 1/4 of
  * the input size; local maxima above a threshold are pips. It was trained on
  * computer-generated domino scenes (any pip colour, wood/plain tables, shadows,
- * angles) and checked against real photos. Training code: see models/README.md.
+ * angles) plus real photos from the CC BY 4.0 "Pip Counter" dataset on Roboflow
+ * Universe (credits in models/README.md).
  *
  * Usage: const r = await PipModel.countFromFile(file);
  *   r = { count, pips: [{x, y, score}] (x, y as 0-1 of the photo), width, height,
@@ -16,8 +17,9 @@
   var ORT_BASE = "https://unpkg.com/onnxruntime-web@" + ORT_VERSION + "/dist/";
   var MODEL_URL = "/models/pipnet.onnx";
   var LONG_SIDE = 640;      // working size the model reads best at (pips ~10-25 px apart)
-  var THRESHOLD = 0.4;      // heat-map score that counts as a pip
-  var SURE = 0.82;          // average pip score below this = photo too hard to read
+  var THRESHOLD = 0.6;      // heat-map score that counts as a pip
+  var SURE = 0.75;          // average pip score below this = photo too hard to read
+  var CHECK_ZOOM = 1.3;     // second look at 1.3x the size; a sure photo gives the same count
 
   var ortPromise = null, sessionPromise = null;
   function loadScript(src) {
@@ -124,17 +126,30 @@
     return r;
   }
 
+  function countsAgree(a, b) {
+    return Math.abs(a - b) <= Math.max(3, 0.04 * Math.max(a, b));
+  }
+
   async function countFromFile(file) {
     var loaded = await Promise.all([preload(), loadImage(file), loadORT()]);
     var session = loaded[0], im = loaded[1].im, ort = loaded[2];
     var r = await countAt(ort, session, im, LONG_SIDE);
     // Close-up photo (pips far apart): shrink it so pips come out at the size the model knows best.
-    if (r.spacing > 30) r = await countAt(ort, session, im, Math.max(320, Math.round(LONG_SIDE * 20 / r.spacing / 16) * 16));
+    var side = LONG_SIDE;
+    if (r.spacing > 30) {
+      side = Math.max(320, Math.round(LONG_SIDE * 20 / r.spacing / 16) * 16);
+      r = await countAt(ort, session, im, side);
+    }
+    // Second look at a slightly bigger size. Hard photos (far away, steep angle) change count
+    // between sizes; good photos don't. Ask for a retake instead of guessing.
+    var check = await countAt(ort, session, im, Math.round(side * CHECK_ZOOM / 16) * 16);
+    if (!countsAgree(r.count, check.count)) r.unsure = true;
     r.width = im.naturalWidth; r.height = im.naturalHeight; r.url = loaded[1].url;
     return r;
   }
 
   var api = { countFromFile: countFromFile, countPixels: countPixels, pipSpacing: pipSpacing, preload: preload,
+              countsAgree: countsAgree, CHECK_ZOOM: CHECK_ZOOM,
               THRESHOLD: THRESHOLD, LONG_SIDE: LONG_SIDE };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipModel = api;
