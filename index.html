@@ -970,7 +970,7 @@ function App(){
   },[screen]);
   useEffect(()=>{ if(cameraMode) track("camera_opened",{is_pro:isPro}); },[cameraMode]);
   useEffect(()=>{ if(cameraScore!==null) track("camera_counted",{pips:cameraScore}); },[cameraScore]);
-  useEffect(()=>{ if(cameraError) track("camera_failed",{}); },[cameraError]);
+  useEffect(()=>{ if(cameraError) track("camera_failed",{unsure:cameraError.startsWith("We couldn")}); },[cameraError]);
   useEffect(()=>{ const t=setTimeout(()=>setLoadingTooLong(true),4000); return ()=>clearTimeout(t); },[]);
 
   // Live sync
@@ -1578,7 +1578,9 @@ function App(){
       setCameraScore(n);
     }catch(err){
       console.error('Pip count failed:', err);
-      setCameraError("Couldn't count pips — "+(err.message||"try a clearer photo"));
+      setCameraError(err&&err.code==="unsure"
+        ?"We couldn't get a sure count from that photo, so we didn't guess. Retake it from straight above, close enough that the tiles fill the photo."
+        :"Couldn't count pips — "+(err.message||"try a clearer photo"));
     }finally{
       setCameraLoading(false);
       e.target.value="";
@@ -2211,7 +2213,7 @@ function App(){
               <>
                 <div style={{display:"flex",justifyContent:"center",marginBottom:8}}><IconCamera size={48} color={C.teal}/></div>
                 <div style={{fontWeight:800,color:C.dark,marginBottom:6,fontSize:16}}>Photo your remaining tiles</div>
-                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat in good light, face up. Pips are counted on your phone.</div>
+                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat, face up, in good light. Shoot from straight above, close enough that the tiles fill the photo.</div>
                 <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{display:"none"}}/>
                 <button onClick={()=>fileRef.current.click()} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),width:"100%",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
                   <IconCamera size={20} color="#fff"/> Take Photo

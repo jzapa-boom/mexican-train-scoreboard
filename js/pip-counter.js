@@ -8,6 +8,7 @@
  * and count circles found in at least 4 of the 7 runs. Works for any pip colour.
  *
  * Usage (browser): const n = await PipCounter.countFromFile(file);
+ *   Throws an error with code "unsure" when the photo can't be read reliably.
  * Usage (tests):   PipCounter.countPips(cv, rgbaMat)
  */
 (function (root) {
@@ -74,21 +75,26 @@
       if (r.count > max) max = r.count;
     }
     var near = runs.filter(function (r) { return r.count >= max * 0.8; });
-    // When two working sizes land on exactly the same count, that count is
-    // backed by two independent looks at the photo; take the highest such one.
-    // Misses are far more common than extras (pips at a tile edge or on a
-    // crowded tile drop out at some sizes), so the middle count can come out low.
-    var tally = {};
-    near.forEach(function (r) { tally[r.count] = (tally[r.count] || 0) + 1; });
-    var agreed = near.filter(function (r) { return tally[r.count] >= 2; })
-      .sort(function (a, b) { return b.count - a.count; });
-    if (agreed.length) return agreed[0];
-    // Otherwise prefer sizes where pips come out mid-range (11-17px). Very large working
+    // When two working sizes land on the same count (or within one pip of each
+    // other), that count is backed by two independent looks at the photo; take
+    // the highest such one. Misses are far more common than extras (pips at a
+    // tile edge or on a crowded tile drop out at some sizes), so the middle
+    // count can come out low.
+    var agreed = near.filter(function (r) {
+      return near.some(function (o) { return o !== r && Math.abs(o.count - r.count) <= 1; });
+    }).sort(function (a, b) { return b.count - a.count; });
+    if (agreed.length) { agreed[0].sure = true; return agreed[0]; }
+    // No two sizes agree: the photo is hard to read (taken at a steep angle,
+    // from far away, blurry or dark). Still pick a best guess (for tests), but
+    // mark it unsure so the app asks for a better photo instead of guessing.
+    // Prefer sizes where pips come out mid-range (11-17px). Very large working
     // sizes pick up wood grain; very small ones merge pips.
     var mid = near.filter(function (r) { return r.radius >= 11 && r.radius <= 17; });
     var good = (mid.length ? mid : near).sort(function (a, b) { return a.count - b.count; });
-    if (!good.length) return { count: 0, pips: [] };
-    return good[good.length >> 1]; // middle (upper middle when even)
+    if (!good.length) return { count: 0, pips: [], sure: false };
+    var pick = good[good.length >> 1]; // middle (upper middle when even)
+    pick.sure = false;
+    return pick;
   }
 
   function medianR(p) { if (!p.length) return 0; var a = p.map(function (x) { return x[2]; }).sort(function (x, y) { return x - y; }); return a[a.length >> 1]; }
@@ -187,7 +193,15 @@
     canvas.height = Math.round(im.naturalHeight * s);
     canvas.getContext("2d").drawImage(im, 0, 0, canvas.width, canvas.height);
     var mat = cv.imread(canvas);
-    try { return countPips(cv, mat).count; } finally { mat.delete(); }
+    try {
+      var r = countPips(cv, mat);
+      if (!r.sure || !r.count) {
+        var err = new Error("photo too hard to read");
+        err.code = "unsure";
+        throw err;
+      }
+      return r.count;
+    } finally { mat.delete(); }
   }
 
   var api = { countPips: countPips, countFromFile: countFromFile, preload: loadOpenCV };
