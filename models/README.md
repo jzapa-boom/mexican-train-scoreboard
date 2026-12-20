@@ -4,7 +4,7 @@
 `js/pip-model.js` runs it in the browser with ONNX Runtime Web (WASM, single thread). No AI service,
 no server, no per-photo cost.
 
-- **Input:** `image`, float32 `1x3xHxW` RGB in 0..1, with H and W multiples of 16. The app resizes photos so the long side is 640 px (smaller for close-ups), then takes a second look at 1.3x that size: if the two counts differ by more than max(3, 4%), it asks for a retake. Pips on a tile cut off by the photo edge are dropped (whole tiles only): see `dropCutTilePips` in `js/pip-model.js`.
+- **Input:** `image`, float32 `1x3xHxW` RGB in 0..1, with H and W multiples of 16. The app first reads the photo at 640 px on the long side, then resizes it (320 to 1600 px, up to two steps) so neighbouring pips sit about 24 px apart, which is where the model reads best: close-ups shrink, photos full of small pips zoom in. It then takes a second look at 1.3x that size (or 1/1.3x past 1600 px): if the two counts differ by more than max(3, 4%), it asks for a retake. Pips on a tile cut off by the photo edge are dropped (whole tiles only): see `dropCutTilePips` in `js/pip-model.js`.
 - **Output:** `peaks`, float32 `1x1x(H/4)x(W/4)`. Pip-centre scores (0..1), already reduced to local maxima (5x5). Cells at or above the threshold (0.6) are pips.
 
 ## How it was trained
