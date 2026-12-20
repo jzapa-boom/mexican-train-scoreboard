@@ -168,7 +168,7 @@ window.onerror=function(msg,src,line,col,err){
 <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
-<script src="/js/pip-counter.js"></script>
+<script src="/js/pip-model.js"></script>
 
 <!-- Firebase -->
 <script type="module">
@@ -271,7 +271,7 @@ window.onerror=function(msg,src,line,col,err){
 </script>
 
 <script type="text/babel" data-presets="react">
-const { useState, useRef, useEffect } = React;
+const { useState, useRef, useEffect, useMemo } = React;
 
 // Wait for Firebase then mount
 function waitForFb(cb) {
@@ -656,6 +656,42 @@ function Domino({value,size=80,selected=false,count=0,onClick,onSwipeLeft,colors
 // Tile grid for the score screen that sizes the tiles to fit the space left between the
 // header and the Submit bar, so the whole set shows without scrolling. Tiles shrink down
 // to 38px (still an easy tap target); below that the area scrolls instead.
+// Photo with every counted pip circled. Tap a circle to remove it, tap a missed pip to add one.
+function PipReview({photo,onChange,C}){
+  const boxRef=useRef(null);
+  const [boxW,setBoxW]=useState(0);
+  const pips=photo.pips;
+  useEffect(()=>{ const el=boxRef.current; if(!el) return; const f=()=>setBoxW(el.clientWidth);
+    f(); window.addEventListener('resize',f); return ()=>window.removeEventListener('resize',f); },[]);
+  // Circle size follows the spacing between pips, so neighbouring circles don't overlap.
+  const ring=useMemo(()=>{
+    const ar=(photo.h||1)/(photo.w||1), d=[];
+    pips.forEach((p,i)=>{ let m=1e9; pips.forEach((q,j)=>{ if(i!==j){ const v=Math.hypot(p.x-q.x,(p.y-q.y)*ar); if(v<m)m=v; } }); if(m<1e9)d.push(m); });
+    d.sort((a,b)=>a-b); const nn=d.length?d[d.length>>1]:0.05;
+    return Math.max(8,Math.min(30,nn*0.8*(boxW||300)));
+  },[pips,boxW,photo.w,photo.h]);
+  function tap(e){
+    const r=boxRef.current.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
+    const tol=Math.max(ring/2,12)/r.width, ar=r.width/r.height;
+    let hit=-1,best=1e9;
+    pips.forEach((p,i)=>{const d=Math.hypot(p.x-x,(p.y-y)/ar);if(d<tol&&d<best){best=d;hit=i;}});
+    onChange(hit>=0?pips.filter((_,i)=>i!==hit):[...pips,{x,y,score:1,added:true}]);
+  }
+  return (
+    <div>
+      <div ref={boxRef} onClick={tap} style={{position:"relative",width:"100%",borderRadius:12,overflow:"hidden",cursor:"pointer",touchAction:"manipulation",lineHeight:0}}>
+        <img src={photo.url} alt="Your tiles" style={{width:"100%",display:"block"}}/>
+        {pips.map((p,i)=>(
+          <div key={i} style={{position:"absolute",left:`${p.x*100}%`,top:`${p.y*100}%`,width:ring,height:ring,marginLeft:-ring/2,marginTop:-ring/2,
+            borderRadius:"50%",border:`${ring<14?2:3}px solid ${p.added?C.gold:"#39FF14"}`,boxShadow:"0 0 0 1.5px rgba(0,0,0,0.55)",pointerEvents:"none",boxSizing:"border-box"}}/>
+        ))}
+      </div>
+      <div style={{fontSize:12,color:C.muted,marginTop:8,lineHeight:1.45}}>Every circle is a counted pip. <b>Tap a circle</b> to remove it, or <b>tap a missed pip</b> to add it.</div>
+    </div>
+  );
+}
+
 function FitTileGrid({count,children,gap=8,maxSize=70,minSize=38}){
   const ref=useRef(null);
   const [fit,setFit]=useState({size:maxSize,cols:4});
@@ -888,6 +924,7 @@ function App(){
   const [cameraScore,setCameraScore] = useState(null);
   const [cameraLoading,setCameraLoading] = useState(false);
   const [cameraError,setCameraError] = useState(null);
+  const [cameraPhoto,setCameraPhoto] = useState(null);
   const [copied,setCopied]           = useState(false);
   const [editingRound,setEditingRound] = useState(null);
   const [endConfirm,setEndConfirm]     = useState(false);
@@ -1311,7 +1348,7 @@ function App(){
       if(editingRound!==null) track("score_edited",{});
       else track("round_scored",{round_number:Number(ridx)+1,method:usedCamera?"camera":"tiles",for_other_player:targetPlayer!==myName,players:players.length});
       if(updates[`games/${gameCode}/status`]==="done") track("game_finished",{players:players.length,rounds:(gameData?.roundsList??[]).length,start_pip:startPip});
-      setSelected({});setCameraScore(null);setEditingRound(null);setScoringFor("");
+      setSelected({});setCameraScore(null);setCameraPhoto(null);setEditingRound(null);setScoringFor("");
       // If this score ended the game, the live listener has already sent us to Game Over;
       // don't bounce back to the scorecard (the last scorer never saw the results).
       navigate(updates[`games/${gameCode}/status`]==="done"?"gameover":"scorecard");
@@ -1571,20 +1608,29 @@ function App(){
     const file=e.target.files?.[0];
     if(!file) return;
     setCameraLoading(true);setCameraError(null);setCameraScore(null);
+    setCameraPhoto(prev=>{ if(prev&&prev.url) URL.revokeObjectURL(prev.url); return null; });
     try{
-      // Counted on the phone with OpenCV (no AI, no server, no per-photo cost).
-      const n=await window.PipCounter.countFromFile(file);
-      if(typeof n!=="number"||isNaN(n)) throw new Error("try a clearer photo");
-      setCameraScore(n);
+      // Counted on the phone by a small trained model (no AI service, no server, no per-photo cost).
+      const r=await window.PipModel.countFromFile(file);
+      if(r.unsure){
+        URL.revokeObjectURL(r.url);
+        const err=new Error("unsure"); err.code="unsure"; throw err;
+      }
+      setCameraPhoto({url:r.url,pips:r.pips,w:r.width,h:r.height});
+      setCameraScore(r.count);
     }catch(err){
       console.error('Pip count failed:', err);
       setCameraError(err&&err.code==="unsure"
-        ?"We couldn't get a sure count from that photo, so we didn't guess. Retake it from straight above, close enough that the tiles fill the photo."
+        ?"We couldn't get a sure count from that photo, so we didn't guess. Retake it from above, close enough that the tiles fill most of the photo."
         :"Couldn't count pips — "+(err.message||"try a clearer photo"));
     }finally{
       setCameraLoading(false);
       e.target.value="";
     }
+  }
+  function fixCameraPips(pips){
+    setCameraPhoto(p=>p?{...p,pips}:p);
+    setCameraScore(pips.length);
   }
 
   function copyCode(){
@@ -2082,13 +2128,13 @@ function App(){
                 <div style={{width:64,flexShrink:0,display:"flex",justifyContent:"flex-end"}}>
                   {hasScore
                     ? canScore
-                      ? <button onClick={()=>{setSelected({});setCameraMode(false);setCameraScore(null);setEditingRound(currentRound);setScoringFor(name);navigate("counter");}} style={{background:`${C.teal}18`,border:`1.5px solid ${C.teal}55`,borderRadius:10,padding:"6px 10px",cursor:"pointer",display:"flex",alignItems:"center",gap:4}}>
+                      ? <button onClick={()=>{setSelected({});setCameraMode(false);setCameraScore(null);setCameraPhoto(null);setEditingRound(currentRound);setScoringFor(name);navigate("counter");}} style={{background:`${C.teal}18`,border:`1.5px solid ${C.teal}55`,borderRadius:10,padding:"6px 10px",cursor:"pointer",display:"flex",alignItems:"center",gap:4}}>
                           <span style={{fontSize:14,color:C.teal}}>✓</span>
                           <span style={{fontSize:11,color:C.teal,fontWeight:800,fontFamily:"'Nunito',sans-serif"}}>Edit</span>
                         </button>
                       : <div style={{fontSize:20,color:C.teal}}>✓</div>
                     : canScore
-                      ? <button onClick={()=>{setSelected({});setCameraMode(false);setCameraScore(null);setEditingRound(null);setScoringFor(name);navigate("counter");}} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),padding:"8px 12px",fontSize:12,borderRadius:10}}>SCORE</button>
+                      ? <button onClick={()=>{setSelected({});setCameraMode(false);setCameraScore(null);setCameraPhoto(null);setEditingRound(null);setScoringFor(name);navigate("counter");}} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),padding:"8px 12px",fontSize:12,borderRadius:10}}>SCORE</button>
                       : isHost&&!allowHost
                         ? <div style={{fontSize:10,color:"#ccc",fontWeight:600,textAlign:"center",lineHeight:1.3}}>🔒<br/>locked</div>
                         : <div style={{fontSize:11,color:"#ccc",fontWeight:600}}>waiting…</div>
@@ -2192,7 +2238,7 @@ function App(){
         <div className="score-scroll-inner" style={{paddingBottom:12,display:"flow-root"}}>
         <div className="score-toggle" style={{display:"flex",margin:"12px 12px 0",background:"#fff",borderRadius:14,padding:4,boxShadow:"0 2px 10px rgba(0,0,0,0.06)"}}>
           {[["Tap Tiles",false],["Camera",true]].map(([label,cam])=>(
-            <button key={label} className="score-toggle-btn" onClick={()=>{setCameraMode(cam);if(!cam)setCameraScore(null);else if(window.PipCounter)window.PipCounter.preload().catch(()=>{});}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
+            <button key={label} className="score-toggle-btn" onClick={()=>{setCameraMode(cam);if(!cam){setCameraScore(null);setCameraPhoto(null);}else if(window.PipModel)window.PipModel.preload().catch(()=>{});}} style={{flex:1,padding:"11px 0",borderRadius:11,border:"none",cursor:"pointer",minHeight:46,background:cameraMode===cam?`linear-gradient(135deg, ${C.coral}, ${C.pink})`:"transparent",color:cameraMode===cam?"#fff":C.muted,fontWeight:800,fontSize:"clamp(13px,3.5vw,15px)",fontFamily:"'Nunito',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>
               {cam?<IconCamera size={18} color={cameraMode===cam?"#fff":C.muted}/>:<IconFinger size={18} color={cameraMode===cam?"#fff":C.muted}/>}
               {label}
             </button>
@@ -2213,7 +2259,7 @@ function App(){
               <>
                 <div style={{display:"flex",justifyContent:"center",marginBottom:8}}><IconCamera size={48} color={C.teal}/></div>
                 <div style={{fontWeight:800,color:C.dark,marginBottom:6,fontSize:16}}>Photo your remaining tiles</div>
-                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat, face up, in good light. Shoot from straight above, close enough that the tiles fill the photo.</div>
+                <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat, face up, in good light. Shoot from above so the tiles fill most of the photo.</div>
                 <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{display:"none"}}/>
                 <button onClick={()=>fileRef.current.click()} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),width:"100%",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
                   <IconCamera size={20} color="#fff"/> Take Photo
@@ -2222,6 +2268,7 @@ function App(){
                 {cameraError&&<div style={{marginTop:12,color:C.coral,fontSize:13,fontWeight:700}}>{cameraError}</div>}
                 {cameraScore!==null&&(
                   <div style={{marginTop:14,padding:"14px 16px",background:`${C.lime}33`,borderRadius:14}}>
+                    {cameraPhoto&&<div style={{marginBottom:12,textAlign:"left"}}><PipReview photo={cameraPhoto} onChange={fixCameraPips} C={C}/></div>}
                     <div style={{fontSize:11,color:C.muted,fontWeight:800,textTransform:"uppercase",letterSpacing:1}}>Counted</div>
                     <div style={{fontFamily:"'Fredoka One',cursive",fontSize:56,color:C.teal,lineHeight:1}}>{cameraScore}</div>
                     <div style={{fontSize:12,color:C.muted}}>pips total</div>
@@ -2570,7 +2617,7 @@ function App(){
                         <td key={pip} style={{padding:"7px 3px",textAlign:"center"}}>
                           {s!==null
                             ?<div
-                                onClick={isMyScore?()=>{setSelected({});setCameraMode(false);setCameraScore(null);setEditingRound(pip);setScoringFor(name);navigate("counter");}:undefined}
+                                onClick={isMyScore?()=>{setSelected({});setCameraMode(false);setCameraScore(null);setCameraPhoto(null);setEditingRound(pip);setScoringFor(name);navigate("counter");}:undefined}
                                 style={{display:"inline-block",minWidth:26,padding:"2px 3px",borderRadius:5,background:isWin?C.gold:"transparent",color:isWin?C.dark:"rgba(255,255,255,0.8)",fontWeight:isWin?900:400,fontSize:13,cursor:isMyScore?"pointer":"default",textDecoration:isMyScore&&!isWin?"underline dotted rgba(255,255,255,0.3)":"none"}}
                               >{s}</div>
                             :<span style={{color:"rgba(255,255,255,0.15)",fontSize:11}}>–</span>
