@@ -15,10 +15,9 @@
   var ORT_VERSION = "1.22.0";
   var ORT_BASE = "https://unpkg.com/onnxruntime-web@" + ORT_VERSION + "/dist/";
   var MODEL_URL = "/models/pipnet.onnx";
-  var LONG_SIDE = 1024;     // working size; pips come out ~8-30 px wide
+  var LONG_SIDE = 640;      // working size the model reads best at (pips ~10-25 px apart)
   var THRESHOLD = 0.4;      // heat-map score that counts as a pip
-  var DOUBT_LOW = 0.2;      // scores between DOUBT_LOW and DOUBT_HIGH are "maybe" pips
-  var DOUBT_HIGH = 0.55;
+  var SURE = 0.82;          // average pip score below this = photo too hard to read
 
   var ortPromise = null, sessionPromise = null;
   function loadScript(src) {
@@ -73,40 +72,70 @@
     }
     var out = await session.run({ image: new ort.Tensor("float32", data, [1, 3, H, W]) });
     var peaks = out.peaks, pd = peaks.data, ph = peaks.dims[2], pw = peaks.dims[3];
-    var pips = [], doubtful = 0;
+    var pips = [], sum = 0;
     for (var py = 0; py < ph; py++) {
       for (var px = 0; px < pw; px++) {
         var v = pd[py * pw + px];
-        if (v < DOUBT_LOW) continue;
+        if (v < THRESHOLD) continue;
         var cx = px * 4 + 2, cy = py * 4 + 2;
         if (cx >= w || cy >= h) continue;
-        if (v < DOUBT_HIGH) doubtful++;
-        if (v >= THRESHOLD) pips.push({ x: cx / w, y: cy / h, score: v });
+        pips.push({ x: cx / w, y: cy / h, score: v }); sum += v;
       }
     }
-    // Many "maybe" pips means the photo is hard to read (blurry, far away, steep angle).
-    var unsure = pips.length === 0 || doubtful > Math.max(3, pips.length * 0.15);
-    return { count: pips.length, pips: pips, unsure: unsure, doubtful: doubtful };
+    // When the model is only half-sure about its pips on average, the photo is hard to
+    // read (far away, steep angle, blurry): better to ask for a retake than to guess.
+    var confidence = pips.length ? sum / pips.length : 0;
+    var unsure = pips.length === 0 || confidence < SURE;
+    return { count: pips.length, pips: pips, unsure: unsure, confidence: confidence };
+  }
+
+  // Median distance from each pip to its nearest neighbour, in working-size pixels.
+  function pipSpacing(pips, w, h) {
+    if (pips.length < 2) return 0;
+    var d = pips.map(function (p, i) {
+      var m = Infinity;
+      for (var j = 0; j < pips.length; j++) if (j !== i) {
+        var v = Math.hypot((p.x - pips[j].x) * w, (p.y - pips[j].y) * h); if (v < m) m = v;
+      }
+      return m;
+    }).sort(function (a, b) { return a - b; });
+    return d[d.length >> 1];
+  }
+
+  async function countAt(ort, session, im, longSide) {
+    var s = longSide / Math.max(im.naturalWidth, im.naturalHeight);
+    var w = Math.round(im.naturalWidth * s), h = Math.round(im.naturalHeight * s);
+    // Shrink in halves first: one big drawImage step skips pixels and blurs pips unevenly.
+    var src = im, sw = im.naturalWidth, sh = im.naturalHeight;
+    while (sw / 2 >= w * 1.5) {
+      var half = document.createElement("canvas");
+      half.width = Math.round(sw / 2); half.height = Math.round(sh / 2);
+      var hc = half.getContext("2d"); hc.imageSmoothingQuality = "high";
+      hc.drawImage(src, 0, 0, half.width, half.height);
+      src = half; sw = half.width; sh = half.height;
+    }
+    var canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, 0, 0, w, h);
+    var r = await countPixels(ort, session, ctx.getImageData(0, 0, w, h).data, w, h);
+    r.spacing = pipSpacing(r.pips, w, h);
+    return r;
   }
 
   async function countFromFile(file) {
     var loaded = await Promise.all([preload(), loadImage(file), loadORT()]);
     var session = loaded[0], im = loaded[1].im, ort = loaded[2];
-    var s = Math.min(1, LONG_SIDE / Math.max(im.naturalWidth, im.naturalHeight));
-    if (Math.max(im.naturalWidth, im.naturalHeight) < 700) s = LONG_SIDE / Math.max(im.naturalWidth, im.naturalHeight);
-    var w = Math.round(im.naturalWidth * s), h = Math.round(im.naturalHeight * s);
-    var canvas = document.createElement("canvas");
-    canvas.width = w; canvas.height = h;
-    var ctx = canvas.getContext("2d");
-    ctx.drawImage(im, 0, 0, w, h);
-    var rgba = ctx.getImageData(0, 0, w, h).data;
-    var r = await countPixels(ort, session, rgba, w, h);
+    var r = await countAt(ort, session, im, LONG_SIDE);
+    // Close-up photo (pips far apart): shrink it so pips come out at the size the model knows best.
+    if (r.spacing > 30) r = await countAt(ort, session, im, Math.max(320, Math.round(LONG_SIDE * 20 / r.spacing / 16) * 16));
     r.width = im.naturalWidth; r.height = im.naturalHeight; r.url = loaded[1].url;
     return r;
   }
 
-  var api = { countFromFile: countFromFile, countPixels: countPixels, preload: preload,
-              THRESHOLD: THRESHOLD };
+  var api = { countFromFile: countFromFile, countPixels: countPixels, pipSpacing: pipSpacing, preload: preload,
+              THRESHOLD: THRESHOLD, LONG_SIDE: LONG_SIDE };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

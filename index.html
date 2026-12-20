@@ -660,9 +660,10 @@ function Domino({value,size=80,selected=false,count=0,onClick,onSwipeLeft,colors
 function PipReview({photo,onChange,C}){
   const boxRef=useRef(null);
   const [boxW,setBoxW]=useState(0);
+  const [zoom,setZoom]=useState(false);
   const pips=photo.pips;
   useEffect(()=>{ const el=boxRef.current; if(!el) return; const f=()=>setBoxW(el.clientWidth);
-    f(); window.addEventListener('resize',f); return ()=>window.removeEventListener('resize',f); },[]);
+    f(); window.addEventListener('resize',f); return ()=>window.removeEventListener('resize',f); },[zoom]);
   // Circle size follows the spacing between pips, so neighbouring circles don't overlap.
   const ring=useMemo(()=>{
     const ar=(photo.h||1)/(photo.w||1), d=[];
@@ -680,14 +681,19 @@ function PipReview({photo,onChange,C}){
   }
   return (
     <div>
-      <div ref={boxRef} onClick={tap} style={{position:"relative",width:"100%",borderRadius:12,overflow:"hidden",cursor:"pointer",touchAction:"manipulation",lineHeight:0}}>
+      <div style={{overflow:zoom?"auto":"hidden",borderRadius:12,maxHeight:zoom?"60vh":"none",WebkitOverflowScrolling:"touch"}}>
+      <div ref={boxRef} onClick={tap} style={{position:"relative",width:zoom?"250%":"100%",cursor:"pointer",touchAction:zoom?"pan-x pan-y":"manipulation",lineHeight:0}}>
         <img src={photo.url} alt="Your tiles" style={{width:"100%",display:"block"}}/>
         {pips.map((p,i)=>(
           <div key={i} style={{position:"absolute",left:`${p.x*100}%`,top:`${p.y*100}%`,width:ring,height:ring,marginLeft:-ring/2,marginTop:-ring/2,
             borderRadius:"50%",border:`${ring<14?2:3}px solid ${p.added?C.gold:"#39FF14"}`,boxShadow:"0 0 0 1.5px rgba(0,0,0,0.55)",pointerEvents:"none",boxSizing:"border-box"}}/>
         ))}
       </div>
-      <div style={{fontSize:12,color:C.muted,marginTop:8,lineHeight:1.45}}>Every circle is a counted pip. <b>Tap a circle</b> to remove it, or <b>tap a missed pip</b> to add it.</div>
+      </div>
+      <div style={{display:"flex",alignItems:"flex-start",gap:10,marginTop:8}}>
+        <div style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.45}}>Every circle is a counted pip. <b>Tap a circle</b> to remove it, or <b>tap a missed pip</b> to add it.</div>
+        <button onClick={()=>setZoom(z=>!z)} style={{flexShrink:0,background:"none",border:`1.5px solid ${C.muted}66`,color:C.muted,borderRadius:50,padding:"6px 12px",fontSize:12,fontWeight:800,fontFamily:"'Nunito',sans-serif",cursor:"pointer"}}>{zoom?"Zoom out":"Zoom in"}</button>
+      </div>
     </div>
   );
 }
