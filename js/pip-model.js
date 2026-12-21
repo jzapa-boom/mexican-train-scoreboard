@@ -63,15 +63,33 @@
     });
   }
 
+  // Photos taken in a dim room come out nearly black, and the model then misses pips.
+  // If even the brightest bits of the photo (the white tiles) are dim, scale the whole
+  // photo up so the tiles look white again. Normal photos are left alone.
+  var DIM_LEVEL = 200, WHITE_LEVEL = 230, MAX_GAIN = 8;
+  function exposureGain(rgba, w, h) {
+    var hist = new Uint32Array(256), n = w * h;
+    for (var i = 0; i < n; i++) {
+      var j = i * 4;
+      hist[(rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8]++;
+    }
+    var want = n * 0.005, acc = 0, hi = 255;
+    for (var v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= want) { hi = v; break; } }
+    if (hi >= DIM_LEVEL) return 1;
+    return Math.min(MAX_GAIN, WHITE_LEVEL / Math.max(hi, 1));
+  }
+
   // RGBA pixels (w x h) -> pips. Shared by the browser and the node tests.
   async function countPixels(ort, session, rgba, w, h) {
     var W = Math.ceil(w / 16) * 16, H = Math.ceil(h / 16) * 16;
     var plane = W * H, data = new Float32Array(3 * plane);
+    var k = exposureGain(rgba, w, h) / 255;
     for (var y = 0; y < H; y++) {
       var sy = Math.min(y, h - 1);
       for (var x = 0; x < W; x++) {
         var sx = Math.min(x, w - 1), i = (sy * w + sx) * 4, o = y * W + x;
-        data[o] = rgba[i] / 255; data[plane + o] = rgba[i + 1] / 255; data[2 * plane + o] = rgba[i + 2] / 255;
+        data[o] = Math.min(1, rgba[i] * k); data[plane + o] = Math.min(1, rgba[i + 1] * k);
+        data[2 * plane + o] = Math.min(1, rgba[i + 2] * k);
       }
     }
     var out = await session.run({ image: new ort.Tensor("float32", data, [1, 3, H, W]) });
