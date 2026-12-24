@@ -62,7 +62,11 @@ def main():
     print("version 1.0 state:", v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState"))
     b = safe(lambda: call("GET", f"/v1/appStoreVersions/{v['id']}/build")["data"])
     print("build attached:", b and b["attributes"]["version"])
-    rd = safe(lambda: call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail").get("data"))
+    try:
+        rd = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreReviewDetail").get("data")
+    except Exception:
+        rd = None
+    print("review detail found:", bool(rd))
     if rd:
         a = rd["attributes"]
         print("review contact name:", bool(a.get("contactFirstName")), "| phone:", bool(a.get("contactPhone")),
@@ -75,9 +79,16 @@ def main():
     print("screenshot sets:", {k: n for k, (i, n) in have.items()} or "none")
     iaps = call("GET", f"/v1/apps/{APP_ID}/inAppPurchasesV2?limit=20")["data"]
     iap = next(i for i in iaps if i["attributes"]["productId"] == IAP_PRODUCT)
-    print("IAP state:", iap["attributes"].get("state"))
+    print("IAP state:", iap["attributes"].get("state"), "| review note:", bool(iap["attributes"].get("reviewNote")))
+    for loc_iap in safe(lambda: call("GET", f"/v2/inAppPurchases/{iap['id']}/inAppPurchaseLocalizations")["data"], []):
+        print("IAP localization:", loc_iap["attributes"].get("locale"), loc_iap["attributes"].get("state"))
+    print("IAP price schedule:", bool(safe(lambda: call("GET", f"/v2/inAppPurchases/{iap['id']}/iapPriceSchedule").get("data"))))
     shot = safe(lambda: call("GET", f"/v2/inAppPurchases/{iap['id']}/appStoreReviewScreenshot").get("data"))
     print("IAP review screenshot:", "yes" if shot else "no")
+    for st in sets["data"]:
+        for sid in [x["id"] for x in st["relationships"]["appScreenshots"]["data"]]:
+            a = call("GET", f"/v1/appScreenshots/{sid}")["data"]["attributes"]
+            print("screenshot", a.get("fileName"), (a.get("assetDeliveryState") or {}).get("state"))
     if mode != "upload":
         return
     dtype = "APP_IPHONE_67"
