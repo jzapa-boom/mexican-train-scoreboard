@@ -17,7 +17,7 @@ FREE TO KEEP SCORE
 • Join from any phone with a 4-letter code or invite link
 • Tap your tiles and the app counts the pips
 • No phone? The host can score for anyone
-• Double-12, double-9 and double-6 sets
+• Double-18, double-15, double-12, double-9 and double-6 sets
 • House rules: round order, double-blank points, game length
 • Full scoreboard for every round
 • Built-in Mexican Train rules and tips

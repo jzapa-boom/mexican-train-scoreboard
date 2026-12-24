@@ -458,6 +458,7 @@ const C = {
 // Left pip x cols (10-12): 52.3, 65.3, 78.3, 91.3  Right: 119.8, 132.8, 145.8, 158.8
 // Pip y rows (1-9): 41.6, 60, 78.3   Pip y rows (10-12): 40.5, 60, 79.5
 // Pip radius: r=6 for 0-9, r=5.4 for 10-12
+// 13-15 (double-15 sets): rows of 5, r=4.6. 16-18 (double-18 sets): rows of 6, r=4.
 const TILE_PATH="M43.4,93.6c-3,0-5.4-2.4-5.4-5.4V31.5c0-3,2.4-5.4,5.4-5.4h124.2c3,0,5.4,2.4,5.4,5.4v56.7c0,3-2.4,5.4-5.4,5.4H43.4Z";
 const LEFT_PATH="M43.4,26 H105.5 V94 H43.4 C40.4,94,38,91.6,38,88.6 V31.4 C38,28.4,40.4,26,43.4,26 Z";
 const RIGHT_PATH="M105.5,26 H167.6 C170.6,26,173,28.4,173,31.4 V88.6 C173,91.6,170.6,94,167.6,94 H105.5 V26 Z";
@@ -478,7 +479,22 @@ const DOMINO_PIPS = {
   11: {L:[[52.3,40.5],[65.3,40.5],[78.3,40.5],[91.3,40.5],[52.3,60],[71.8,60],[91.3,60],[52.3,79.5],[65.3,79.5],[78.3,79.5],[91.3,79.5]],R:[[119.8,40.5],[132.8,40.5],[145.8,40.5],[158.8,40.5],[119.8,60],[139.3,60],[158.8,60],[119.8,79.5],[132.8,79.5],[145.8,79.5],[158.8,79.5]]},
   12: {L:[[52.3,40.5],[65.3,40.5],[78.3,40.5],[91.3,40.5],[52.3,60],[65.3,60],[78.3,60],[91.3,60],[52.3,79.5],[65.3,79.5],[78.3,79.5],[91.3,79.5]],R:[[119.8,40.5],[132.8,40.5],[145.8,40.5],[158.8,40.5],[119.8,60],[132.8,60],[145.8,60],[158.8,60],[119.8,79.5],[132.8,79.5],[145.8,79.5],[158.8,79.5]]},
 };
-const PIP_COLOR = ["#1a1a1a","#000000","#7F191D","#FDE903","#747474","#3B5F24","#292875","#FBD283","#FE0005","#1B3166","#FF7E03","#2F6E29","#FF0013"];
+// 13-18 share the 10-12 rows; the middle row fills in as the number goes up.
+(()=>{
+  const x5=[50.4,61.1,71.8,82.5,93.2], x6=[48.8,58,67.2,76.4,85.6,94.8], x17=[48.8,60.3,71.8,83.3,94.8];
+  const pick=(xs,idx)=>idx.map(i=>xs[i]);
+  const add=(n,outer,mid)=>{
+    const L=[...outer.map(x=>[x,40.5]),...mid.map(x=>[x,60]),...outer.map(x=>[x,79.5])];
+    DOMINO_PIPS[n]={L,R:L.map(([x,y])=>[x+67.5,y])};
+  };
+  add(13,x5,pick(x5,[0,2,4])); add(14,x5,pick(x5,[0,1,3,4])); add(15,x5,x5);
+  add(16,x6,pick(x6,[0,1,4,5])); add(17,x6,x17); add(18,x6,x6);
+})();
+const pipRadius=v=>v>=16?4:v>=13?4.6:v>=10?5.4:6;
+// Domino sets offered on the setup screen (highest double). Double-12 is the default.
+const DOMINO_SETS=[12,15,18,9,6];
+const PIP_COLOR = ["#1a1a1a","#000000","#7F191D","#FDE903","#747474","#3B5F24","#292875","#FBD283","#FE0005","#1B3166","#FF7E03","#2F6E29","#FF0013",
+  "#7B3FBF","#0E8F8F","#8B5A2B","#D6409F","#2C8FD6","#6B8E23"]; // 13-18
 // Swatches offered in Settings > Domino Colors (Game Night+) to match a real set's pips.
 const PIP_SWATCHES = ["#000000","#747474","#7F191D","#FF0013","#FF7E03","#FDE903","#FBD283","#8B5A2B","#9ACD32","#2F6E29","#3B5F24","#2EC4B6","#3FA9F5","#1B3166","#292875","#7B3FBF","#FF70A6"];
 function loadPipColors(){ try{ const o=JSON.parse(localStorage.getItem('mxt-pip-colors')||'{}'); return o&&typeof o==='object'?o:{}; }catch(e){ return {}; } }
@@ -663,7 +679,7 @@ function Domino({value,size=80,selected=false,count=0,onClick,onSwipeLeft,colors
     swipe.current=null;onClick(e);
   }:undefined;
   const isBlank=value===0;
-  const r=value>=10?5.4:6;
+  const r=pipRadius(value);
   const data=DOMINO_PIPS[value]??{L:[],R:[]};
   // Render left half only (square tile) cropped to 38,26,67.5,68
   const aspect=67.5/68;
@@ -789,14 +805,17 @@ function FitTileGrid({count,children,gap=8,maxSize=70,minSize=38}){
     function measure(){
       const w=grid.clientWidth; if(!w) return;
       // columns: as many 70px tiles as fit across, at least 4
-      const cols=Math.max(4,Math.min(count,Math.floor((w+gap)/(maxSize+gap))));
-      const rows=Math.ceil(count/cols);
-      let size=Math.floor((w-gap*(cols-1))/cols);
-      if(scroller&&inner){
+      let cols=Math.max(4,Math.min(count,Math.floor((w+gap)/(maxSize+gap))));
+      const sizeFor=cols=>{
+        const rows=Math.ceil(count/cols), across=Math.floor((w-gap*(cols-1))/cols);
+        if(!scroller||!inner) return across;
         const other=inner.offsetHeight-grid.offsetHeight;      // everything except the tiles
         const avail=scroller.clientHeight-other-gap;            // room for the tiles (+ top room for count badges)
-        size=Math.min(size,Math.floor((avail-gap*(rows-1))/rows/(68/67.5)));
-      }
+        return Math.min(across,Math.floor((avail-gap*(rows-1))/rows/(68/67.5)));
+      };
+      let size=sizeFor(cols);
+      // Double-15 and double-18 sets need more rows: use extra columns when that makes the tiles bigger.
+      if(count>13) for(let c=cols+1,last=cols+3;c<=last;c++){ const s=sizeFor(c); if(s>size&&size<maxSize){ size=s; cols=c; } }
       size=Math.max(minSize,Math.min(maxSize,size));
       setFit(f=>(f.size===size&&f.cols===cols)?f:{size,cols});
     }
@@ -815,9 +834,9 @@ function FitTileGrid({count,children,gap=8,maxSize=70,minSize=38}){
 
 // DoubleDomino renders the full tile (both halves) for the scorecard header
 function DoubleDomino({value,height=44,colors=PIP_COLOR}){
-  const pc=colors[Math.min(value,12)]??"#222";
-  const r=value>=10?5.4:6;
-  const data=DOMINO_PIPS[Math.min(value,12)]??{L:[],R:[]};
+  const pc=colors[value]??"#222";
+  const r=pipRadius(value);
+  const data=DOMINO_PIPS[value]??{L:[],R:[]};
   const w=Math.round(height*(135/68));
   return(
     <svg width={w} height={height} viewBox="38 26 135 68" style={{display:"block"}}>
@@ -1694,7 +1713,8 @@ function App(){
 
   function toggleDomino(val){
     setShowCoach(false);
-    setSelected(prev=>({...prev,[val]:(prev[val]||0)>=13?0:(prev[val]||0)+1}));
+    const most=Math.max(13,startPip+1); // a set has startPip+1 tiles with each number
+    setSelected(prev=>({...prev,[val]:(prev[val]||0)>=most?0:(prev[val]||0)+1}));
   }
   function removeDomino(val){
     setShowCoach(false);
@@ -1892,11 +1912,11 @@ function App(){
           {/* Domino Set */}
           <div style={{padding:"16px 16px 14px",borderBottom:"1.5px solid #f0f0f0"}}>
             <div style={{fontWeight:800,fontSize:11,color:C.muted,textTransform:"uppercase",letterSpacing:0.5,marginBottom:12}}>Domino Set</div>
-            <div style={{display:"flex",gap:8}}>
-              {[12,9,6].map(p=>{
+            <div style={{display:"grid",gridTemplateColumns:"repeat(6, 1fr)",gap:8}}>
+              {DOMINO_SETS.map((p,i)=>{
                 const pc=pipColors[p]??"#333",active=setupPip===p;
                 return(
-                  <button key={p} onClick={()=>setSetupPip(p)} style={{flex:1,padding:"10px 6px 8px",borderRadius:12,border:`2.5px solid ${active?pc:"#eee"}`,background:active?`${pc}14`:"#fafafa",cursor:"pointer",fontFamily:"'Nunito',sans-serif",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6}}>
+                  <button key={p} onClick={()=>setSetupPip(p)} style={{gridColumn:`span ${i<3?2:3}`,padding:"10px 6px 8px",borderRadius:12,border:`2.5px solid ${active?pc:"#eee"}`,background:active?`${pc}14`:"#fafafa",cursor:"pointer",fontFamily:"'Nunito',sans-serif",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6}}>
                     <DoubleDomino value={p} height={30} colors={pipColors}/>
                     <div style={{fontSize:11,fontWeight:800,color:active?pc:C.muted}}>Double-{p}</div>
                   </button>
@@ -1910,9 +1930,9 @@ function App(){
             <div style={{fontWeight:800,fontSize:11,color:C.muted,textTransform:"uppercase",letterSpacing:0.5,marginBottom:3}}>House Rules</div>
             <div style={{fontSize:12,color:C.muted,marginBottom:12}}>Settle any rule debates before you start</div>
             {[
-              {label:"Round order", key:"roundOrder", opts:[{v:'desc',l:'12→0'},{v:'asc',l:'0→12'}]},
+              {label:"Round order", key:"roundOrder", opts:[{v:'desc',l:`${setupPip}→0`},{v:'asc',l:`0→${setupPip}`}]},
               {label:"Double-blank", key:"blankValue", opts:[{v:0,l:'0 pts'},{v:50,l:'50 pts'}]},
-              {label:"Game length", key:"gameLength", opts:[{v:'3',l:'3 rounds'},{v:'6',l:'6 rounds'},{v:'all',l:'All'}]},
+              {label:"Game length", key:"gameLength", opts:[{v:'3',l:'3 rounds'},{v:'6',l:'6 rounds'},{v:'all',l:`All ${setupPip+1}`}]},
             ].map(({label,key,opts})=>(
               <div key={key} style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10,gap:8}}>
                 <div style={{fontSize:14,fontWeight:700,color:C.dark,flexShrink:0}}>{label}</div>
@@ -2169,7 +2189,7 @@ function App(){
               <div style={{color:"rgba(255,255,255,0.55)",fontSize:11,fontWeight:700,lineHeight:1.3}}>of {startPip}</div>
             </div>
             {/* Center: domino — truly centered */}
-            <DoubleDomino value={Math.min(currentRound,12)} height={44} colors={pipColors}/>
+            <DoubleDomino value={currentRound} height={44} colors={pipColors}/>
             {/* Right: hamburger on top, invite pill below with gap */}
             <div style={{position:"absolute",right:0,display:"flex",flexDirection:"column",alignItems:"center",gap:7}}>
               <HamburgerBtn onOpen={()=>setMenuOpen(true)}/>
@@ -2358,6 +2378,7 @@ function App(){
                 <div style={{display:"flex",justifyContent:"center",marginBottom:8}}><IconCamera size={48} color={C.teal}/></div>
                 <div style={{fontWeight:800,color:C.dark,marginBottom:6,fontSize:16}}>Photo your remaining tiles</div>
                 <div style={{fontSize:13,color:C.muted,marginBottom:16}}>Lay tiles flat, face up, in good light, on a plain table or cloth (no printed paper or writing underneath). Shoot from above so the tiles fill most of the photo.</div>
+                {startPip>12&&<div data-testid="big-set-camera-note" style={{fontSize:12,color:C.dark,background:`${C.gold}33`,borderRadius:12,padding:"9px 12px",margin:"-4px 0 16px",lineHeight:1.45}}>Camera counting is new for Double-{startPip} sets, so check the circles before you submit. Get close: small tiles in a wide shot won't read. It counts dots only, so if your tiles have printed numbers, use Tap Tiles.</div>}
                 <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{display:"none"}}/>
                 <button onClick={()=>fileRef.current.click()} style={{...btnStyle(`linear-gradient(135deg, ${C.sky}, ${C.teal})`),width:"100%",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
                   <IconCamera size={20} color="#fff"/> Take Photo
@@ -3490,6 +3511,14 @@ function App(){
         rows:[["2–4","15","varies"],["5","12","26"],["6","11","20"],["7","10","14"],["8","9","10"]],
       },
       {
+        set:15, total:136, note:"for bigger hands or groups",
+        rows:[["3","12","99"],["4","9","99"],["5","9","90"],["6","9","81"],["7","9","72"],["8","9","63"]],
+      },
+      {
+        set:18, total:190, note:"best for 6 or more players",
+        rows:[["2–5","11","varies"],["6","11","123"],["7","11","112"],["8","11","101"]],
+      },
+      {
         set:9, total:55, note:"best for 2–4 players",
         rows:[["2","12","31"],["3","11","22"],["4","10","15"]],
       },
@@ -3505,14 +3534,14 @@ function App(){
       {title:"Taking a Turn",text:"On your turn you must play a tile on your own train, the Mexican Train, or any open (public) train. If you cannot play, draw one tile from the boneyard. If you still can't play, place a marker on your train making it public."},
       {title:"The Mexican Train",text:"Anyone can start or add to the Mexican Train, which also branches off the center hub. It is always public."},
       {title:"Going Out",text:"Play your last tile to go out. All other players count the pips remaining in their hand and record that as their score for the round. Playing a double-blank (0-0) scores 50 points."},
-      {title:"Rounds",text:"Each round starts with the next lower double as the hub. A Double-12 game plays from 12-12 down to 0-0 for 13 rounds total. Choose 'Evens' or 'Odds' for a shorter game."},
+      {title:"Rounds",text:"Each round starts with the next lower double as the hub. A Double-12 game plays from 12-12 down to 0-0 for 13 rounds total. Double-15 is 16 rounds and Double-18 is 19. Choose 6 or 3 rounds for a shorter game."},
       {title:"Winning",text:"After the final round (0-0), the player with the lowest total score wins!"},
     ];
     const variants=[
-      {tag:"Scoring variant",tagBg:C.sky,title:"Round order",text:"Standard play goes 12 down to 0. Some groups prefer starting at 0 and working up to 12 — this changes which rounds feel easy vs. tense."},
+      {tag:"Scoring variant",tagBg:C.sky,title:"Round order",text:"Standard play goes from the highest double (12 in a double-12 set) down to 0. Some groups prefer starting at 0 and working up — this changes which rounds feel easy vs. tense."},
       {tag:"Scoring variant",tagBg:C.sky,title:"Double-blank value",text:"Most rules count the double-blank as 0 points. Some groups score it as 50 — making it a high-stakes tile to be caught holding."},
       {tag:"Setup variant",tagBg:C.sky,title:"Starting tile",text:"Standard: draw from the boneyard until someone finds the engine tile. Some groups let whoever holds the highest double go first instead."},
-      {tag:"Round variant",tagBg:C.sky,title:"Game length",text:"A full game is 13 rounds (12 down to 0). Popular shorter variants: 6 rounds or just 3 rounds for a quick game night."},
+      {tag:"Round variant",tagBg:C.sky,title:"Game length",text:"A full game is 13 rounds with a double-12 set (12 down to 0), 16 with a double-15 and 19 with a double-18. Popular shorter variants: 6 rounds or just 3 rounds for a quick game night."},
       {tag:"Doubles rule",tagBg:C.sky,title:"Open doubles (relaxed)",text:"Standard rules require an open double to be covered immediately — the very next player must play on it before anything else. Some groups drop this rule entirely and treat doubles like any other tile, removing the obligation. This speeds up the game but eliminates the tactical pressure of leaving a double exposed."},
       {tag:"House rule",tagBg:C.gold,title:"Forgetting \"uno\"",text:"When down to your last tile, announce it. If another player catches you forgetting before your next turn, common penalties are drawing 1 or 2 tiles. This happens at the table — agree before you start!"},
     ];
@@ -3700,7 +3729,7 @@ function App(){
             <div style={{padding:"12px 16px"}}>
               <div style={{fontSize:13,color:C.muted,marginBottom:12,lineHeight:1.45}}>Make the pips on this phone match your own domino set. Tap a number, then pick its color.</div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:8,justifyItems:"center",opacity:isPro?1:0.6}}>
-                {Array.from({length:12},(_,i)=>i+1).map(v=>(
+                {Array.from({length:PIP_COLOR.length-1},(_,i)=>i+1).map(v=>(
                   <div key={v} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
                     <Domino value={v} size={50} colors={pipColors} selected={isPro&&pipEdit===v}
                       onClick={()=>{if(!isPro){setUpgradeFrom("pip_colors");navigate("upgrade");}else setPipEdit(pipEdit===v?null:v);}}/>
