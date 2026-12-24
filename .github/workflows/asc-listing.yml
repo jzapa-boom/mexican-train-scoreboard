@@ -1,0 +1,26 @@
+# Uploads App Store screenshots and prints what the iOS 1.0 listing still needs.
+# Uses the same App Store Connect API key secrets as ios-testflight.yml. Never submits for review.
+name: App Store listing
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status (read only) or upload"
+        default: status
+  push:
+    branches: [claude/asc-listing-1798093217]
+    paths: [scripts/asc_listing.py, .github/workflows/asc-listing.yml]
+permissions:
+  contents: read
+jobs:
+  listing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pyjwt cryptography
+      - run: python scripts/asc_listing.py
+        env:
+          MODE: ${{ inputs.mode || 'upload' }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
