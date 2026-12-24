@@ -12,6 +12,10 @@ IAP_PRODUCT = "gamenightplus_lifetime"
 ASSETS = os.path.join(os.path.dirname(__file__), "..", "mobile", "app-store")
 SHOTS = [f"screenshot-{i}.png" for i in range(1, 6)]
 IAP_SHOT = "iap-review-screenshot.png"
+REVIEW_NOTES = ("No login is needed. To try it: tap New Game, add a few player names, tap Create Game, pick your name, "
+                "then tap SCORE next to any player and tap a few tiles. Other phones can join with the 4-letter code shown.\n\n"
+                "Game Night+ (gamenightplus_lifetime, non-consumable) is in the menu (top right) > Upgrade to Game Night+. "
+                "Restore purchases is on the same screen. Free features (unlimited games and players) are never locked.")
 API = "https://api.appstoreconnect.apple.com"
 
 def token():
@@ -67,12 +71,20 @@ def main():
     except Exception:
         rd = None
     print("review detail found:", bool(rd))
+    if not rd and mode == "upload":
+        rd = call("POST", "/v1/appStoreReviewDetails", {"data": {"type": "appStoreReviewDetails", "attributes": {
+            "contactFirstName": "Juan Carlos", "contactLastName": "Zapata", "contactEmail": "mextraingamenight@gmail.com",
+            "demoAccountRequired": False, "notes": REVIEW_NOTES},
+            "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}})["data"]
+        print("review detail created (phone still needed)")
     if rd:
         a = rd["attributes"]
         print("review contact name:", bool(a.get("contactFirstName")), "| phone:", bool(a.get("contactPhone")),
               "| email:", bool(a.get("contactEmail")), "| demo account required:", a.get("demoAccountRequired"))
     locs = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
     loc = next(l for l in locs if l["attributes"]["locale"] == "en-US")
+    la = loc["attributes"]
+    print("listing text:", {k: len(la.get(k) or "") for k in ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl")})
     sets = call("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets?include=appScreenshots")
     have = {s["attributes"]["screenshotDisplayType"]: (s["id"], len(s["relationships"]["appScreenshots"]["data"]))
             for s in sets["data"]}
