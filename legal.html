@@ -33,10 +33,10 @@
   <li><b>What we store:</b> the player names, scores, game codes and stats you enter; an anonymous account ID created by Firebase (Google) so your games sync; and, if you sign in or buy Game Night+, your email address.</li>
   <li><b>Payments:</b> on the website, handled by Stripe, which receives your card details and email. In the iPhone app, handled by Apple; RevenueCat confirms the purchase to us using your anonymous account ID. We keep a record that your account has Game Night+.</li>
   <li><b>Photos:</b> photo pip counting runs on your phone. Photos are not uploaded to us.</li>
-  <li><b>Usage analytics:</b> we may count anonymous app events (such as screens viewed and purchases) to improve the app. We don't sell your data or use it for advertising.</li>
+  <li><b>Usage analytics:</b> we count app events (such as games started, rounds scored and purchases) with PostHog, using a random ID stored on your phone. We don't send names, emails, photos or game codes, and we don't keep your IP address. We don't sell your data or use it for advertising or tracking.</li>
   <li><b>Your choices:</b> email us to get a copy of your data or have it deleted.</li>
   <li><b>Children:</b> the app is meant for family game nights, but purchases and accounts should be made by an adult.</li>
 </ul>
-<p class="muted">Service providers: Google Firebase (database and sign-in), Netlify (hosting), Stripe (web payments), Apple and RevenueCat (iPhone app purchases).</p>
+<p class="muted">Service providers: Google Firebase (database and sign-in), Netlify (hosting), Stripe (web payments), Apple and RevenueCat (iPhone app purchases), PostHog (usage analytics).</p>
 </body>
 </html>
