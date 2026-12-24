@@ -71,12 +71,6 @@ def main():
     except Exception:
         rd = None
     print("review detail found:", bool(rd))
-    if not rd and mode == "upload":
-        rd = call("POST", "/v1/appStoreReviewDetails", {"data": {"type": "appStoreReviewDetails", "attributes": {
-            "contactFirstName": "Juan Carlos", "contactLastName": "Zapata", "contactEmail": "mextraingamenight@gmail.com",
-            "demoAccountRequired": False, "notes": REVIEW_NOTES},
-            "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}}})["data"]
-        print("review detail created (phone still needed)")
     if rd:
         a = rd["attributes"]
         print("review contact name:", bool(a.get("contactFirstName")), "| phone:", bool(a.get("contactPhone")),
@@ -89,6 +83,15 @@ def main():
     have = {s["attributes"]["screenshotDisplayType"]: (s["id"], len(s["relationships"]["appScreenshots"]["data"]))
             for s in sets["data"]}
     print("screenshot sets:", {k: n for k, (i, n) in have.items()} or "none")
+    infos = call("GET", f"/v1/apps/{APP_ID}/appInfos")["data"]
+    for info in infos:
+        ia = info["attributes"]
+        print("appInfo:", ia.get("state") or ia.get("appStoreState"), "| age rating:", ia.get("appStoreAgeRating"))
+        pc = safe(lambda: call("GET", f"/v1/appInfos/{info['id']}/primaryCategory").get("data"))
+        print("primary category:", pc and pc["id"])
+        for il in safe(lambda: call("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")["data"], []):
+            x = il["attributes"]
+            print("appInfo loc:", x.get("locale"), "| subtitle:", bool(x.get("subtitle")), "| privacy url:", bool(x.get("privacyPolicyUrl")))
     iaps = call("GET", f"/v1/apps/{APP_ID}/inAppPurchasesV2?limit=20")["data"]
     iap = next(i for i in iaps if i["attributes"]["productId"] == IAP_PRODUCT)
     print("IAP state:", iap["attributes"].get("state"), "| review note:", bool(iap["attributes"].get("reviewNote")))
