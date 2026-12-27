@@ -160,6 +160,71 @@
   }
   @media (min-width:861px) and (max-width:1000px){.features{grid-template-columns:repeat(2,1fr)}}
 </style>
+<!-- Visit counting (PostHog), same project and privacy settings as the app. See ANALYTICS.md. -->
+<script>
+(function(){
+  var POSTHOG_KEY  = "phc_m2NQdtVXqS3pSzJmJ9mHQGPXHRhc92RUcWhsrDvWP7LJ"; // public key, same as index.html
+  var POSTHOG_HOST = "https://us.i.posthog.com";
+  // Never send anything from local testing.
+  if(/^(localhost|127\.|192\.168\.)/.test(location.hostname) || location.protocol === "file:") return;
+
+  function cleanUrl(u){ try{ var x=new URL(u); return x.origin+x.pathname; }catch(e){ return ""; } }
+
+  // Where the visit came from: a ?utm_source= tag on the link, else the site that linked here.
+  function source(){
+    var tag = new URLSearchParams(location.search).get("utm_source");
+    if(tag) return tag.toLowerCase().slice(0,40);
+    try{
+      var host = new URL(document.referrer).hostname.replace(/^www\./,"");
+      return host === location.hostname.replace(/^www\./,"") ? "own site" : host;
+    }catch(e){ return "direct"; }
+  }
+
+  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset get_distinct_id identify alias set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+
+  window.posthog.init(POSTHOG_KEY, {
+    api_host: POSTHOG_HOST,
+    persistence: "localStorage",     // no cookies; shares the app's random id, so visit -> game can be followed
+    autocapture: false,
+    capture_pageview: false,
+    capture_pageleave: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    person_profiles: "always",
+    before_send: function(ev){
+      if(ev && ev.properties){
+        ["$current_url","$referrer","$initial_current_url","$initial_referrer"].forEach(function(k){
+          if(ev.properties[k]) ev.properties[k]=cleanUrl(ev.properties[k]);
+        });
+      }
+      return ev;
+    }
+  });
+  window.posthog.register({ app_env: location.hostname.indexOf("--")!==-1 ? "preview" : "production" });
+
+  var from = source();
+  function track(event, props, opts){
+    props = props || {}; props.source = from;
+    try{ window.posthog.capture(event, props, opts); }catch(e){}
+  }
+  track("about_viewed");
+
+  // First tap, wheel or key press. Bots load the page but rarely do this, so it separates people from bots.
+  var kinds = ["pointerdown","touchstart","wheel","keydown"];
+  function engaged(e){
+    if(!e.isTrusted) return;
+    kinds.forEach(function(k){ window.removeEventListener(k, engaged, true); });
+    track("about_engaged");
+  }
+  kinds.forEach(function(k){ window.addEventListener(k, engaged, {capture:true, passive:true}); });
+
+  // "Open the app" buttons. Sent as a beacon because the tap leaves the page.
+  document.addEventListener("click", function(e){
+    var a = e.target.closest && e.target.closest("a[data-cta]");
+    if(a) track("about_cta_clicked", {button: a.getAttribute("data-cta")}, {send_instantly:true, transport:"sendBeacon"});
+  });
+})();
+</script>
 </head>
 <body>
 
@@ -167,7 +232,7 @@
   <div class="wrap">
     <nav class="nav">
       <a class="brand" href="/about"><img src="/about/img/logo.svg" alt="" width="40" height="40"/>Mexican Train Game Night</a>
-      <a class="small" href="/">Open the app →</a>
+      <a class="small" href="/" data-cta="nav">Open the app →</a>
     </nav>
     <div class="hero-grid">
       <div>
@@ -175,7 +240,7 @@
         <h1>Game night scoring, <em>without the paper.</em></h1>
         <p class="lead">Everyone keeps score from their own phone. Tap the tiles left in your hand and the app adds up the pips, tracks every round from double-12 down to blank, and shows who's winning.</p>
         <div class="cta-row">
-          <a class="btn btn-main" href="/">Start a game, free</a>
+          <a class="btn btn-main" href="/" data-cta="hero">Start a game, free</a>
           <a class="btn btn-ghost" href="#how">See how it works</a>
         </div>
         <p class="fine">Free to use · Nothing to download · iPhone, Android or computer</p>
@@ -266,7 +331,7 @@
       </div>
     </div>
     <p class="center" style="color:rgba(255,255,255,.6);font-size:14px;margin-top:18px">$4.99 for the first 200 Founding Players, then $7.99. Full refund within 30 days.</p>
-    <div class="center"><a class="btn btn-main" href="/">Start free, upgrade anytime</a></div>
+    <div class="center"><a class="btn btn-main" href="/" data-cta="pricing">Start free, upgrade anytime</a></div>
   </div>
 </section>
 
@@ -296,7 +361,7 @@
       </details>
       <details>
         <summary>Is my data private?</summary>
-        <p>We store only the player names, scores and game codes you enter so your games sync. Photos for camera counting stay on your phone. We don't sell data or show ads. <a href="/legal.html#privacy">Read the privacy policy</a>.</p>
+        <p>We store only the player names, scores and game codes you enter so your games sync. Photos for camera counting stay on your phone. We count visits anonymously to improve the app, and we don't sell data or show ads. <a href="/legal.html#privacy">Read the privacy policy</a>.</p>
       </details>
     </div>
   </div>
@@ -306,14 +371,14 @@
   <div class="wrap">
     <h2>Ready for game night?</h2>
     <p>Start a game now. Your family can join in seconds.</p>
-    <a class="btn btn-main" href="/">Start a game, free</a>
+    <a class="btn btn-main" href="/" data-cta="final">Start a game, free</a>
   </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <div><a href="/">Open the app</a><a href="/legal.html">Terms, privacy &amp; refunds</a><a href="mailto:mextraingamenight@gmail.com">Contact</a></div>
+    <div><a href="/" data-cta="footer">Open the app</a><a href="/legal.html">Terms, privacy &amp; refunds</a><a href="mailto:mextraingamenight@gmail.com">Contact</a></div>
     <div>© 2026 Mexican Train Game Night · mextrainscore.com</div>
   </div>
 </footer>

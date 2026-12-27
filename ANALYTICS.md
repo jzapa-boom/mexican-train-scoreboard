@@ -11,6 +11,9 @@ turn on "Discard client IP data".
 
 | Event | When | Properties |
 |---|---|---|
+| `about_viewed` | marketing page (`/about`) loads | `source` (the link's `utm_source`, else the referring site, else `direct`) |
+| `about_engaged` | first tap, wheel or key press on `/about` (filters out most bots) | `source` |
+| `about_cta_clicked` | an "open the app" link on `/about` is clicked | `button` (nav, hero, pricing, final, footer), `source` |
 | `app_opened` | every app load | `visit_number`, `returning`, `days_since_first_visit`, `installed_app` |
 | `game_created` | host creates a game | `players`, `start_pip`, `round_order`, `game_length`, `blank_value`, `is_pro` |
 | `game_joined` | a phone picks a name / adds itself | `role` (host/player), `how`, `players`, `allow_host_score`, `is_pro` |
@@ -24,3 +27,8 @@ turn on "Discard client IP data".
 
 `purchase_completed` is the buyer's return from Stripe. The Founding Player count (out of 200) should
 be checked against Stripe payments, which are the source of truth.
+
+## Marketing page
+
+`/about` has its own copy of the PostHog setup (same key), so change the key in both places. To see which
+post brought people in, tag the link: `https://mextrainscore.com/about?utm_source=facebook-group`.
