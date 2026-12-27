@@ -67,7 +67,7 @@ test("checkout: default $4.99 inline price, uid attached, redirect only to our s
   assert.equal(p.mode, "payment");
   assert.equal(p.client_reference_id, "u1");
   assert.equal(p.line_items[0].price_data.unit_amount, 499);
-  assert.ok(p.success_url.startsWith("https://mexicantrain.example/?checkout=success&session_id={CHECKOUT_SESSION_ID}"));
+  assert.ok(p.success_url.startsWith("https://mexicantrain.example/play?checkout=success&session_id={CHECKOUT_SESSION_ID}"));
   assert.equal(p.customer_email, undefined);
 });
 
@@ -200,13 +200,13 @@ test("founder sale counted once even if confirm and webhook both arrive; restore
 
 test("checkout: returns to the deploy preview it came from, never to another site", async () => {
   const mk = async (origin) => { const stripe = fakeStripe(); await run(P.createCheckout, post(null, "tok:u1", { origin }), { stripe, auth: fakeAuth, db: fakeDb(), env: {} }); return stripe.created[0].success_url; };
-  assert.ok((await mk("https://deploy-preview-5--mexican-train-scoreboard.netlify.app")).startsWith("https://deploy-preview-5--mexican-train-scoreboard.netlify.app/?checkout=success"));
-  assert.ok((await mk("https://mexican-train-scoreboard.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
-  assert.ok((await mk("https://evil--mexican-train-scoreboard.netlify.app.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
-  assert.ok((await mk("https://mextrainscore.com")).startsWith("https://mextrainscore.com/?"));
-  assert.ok((await mk("https://www.mextrainscore.com")).startsWith("https://www.mextrainscore.com/?"));
-  assert.ok((await mk("https://mextrainscore.com.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
-  assert.ok((await mk("https://x--other-site.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/?"));
+  assert.ok((await mk("https://deploy-preview-5--mexican-train-scoreboard.netlify.app")).startsWith("https://deploy-preview-5--mexican-train-scoreboard.netlify.app/play?checkout=success"));
+  assert.ok((await mk("https://mexican-train-scoreboard.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/play?"));
+  assert.ok((await mk("https://evil--mexican-train-scoreboard.netlify.app.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/play?"));
+  assert.ok((await mk("https://mextrainscore.com")).startsWith("https://mextrainscore.com/play?"));
+  assert.ok((await mk("https://www.mextrainscore.com")).startsWith("https://www.mextrainscore.com/play?"));
+  assert.ok((await mk("https://mextrainscore.com.evil.com")).startsWith("https://mexican-train-scoreboard.netlify.app/play?"));
+  assert.ok((await mk("https://x--other-site.netlify.app")).startsWith("https://mexican-train-scoreboard.netlify.app/play?"));
 });
 
 test("checkout: a test key never sells on the live site", async () => {

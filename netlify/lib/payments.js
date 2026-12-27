@@ -156,8 +156,8 @@ async function createCheckout(event, { stripe, auth, db, env }) {
     // Managed Payments: Stripe is merchant of record (sales tax, fraud, disputes, payment support).
     // Needs it switched on in the Stripe Dashboard and an eligible tax code on the product.
     ...(managed ? { managed_payments: { enabled: true } } : {}),
-    success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/?checkout=cancel`,
+    success_url: `${origin}/play?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/play?checkout=cancel`,
   });
   return { url: session.url };
 }

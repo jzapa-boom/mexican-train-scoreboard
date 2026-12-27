@@ -10,6 +10,7 @@
   <meta name="theme-color" content="#1A1A2E"/>
   <title>Mexican Train Game Night</title>
   <meta name="description" content="Free scorekeeper for Mexican Train dominoes. Everyone scores from their own phone: tap your tiles and the app adds the pips, tracks the rounds and shows who's winning."/>
+  <link rel="canonical" href="https://mextrainscore.com/play"/>
   <link rel="icon" type="image/png" href="/favicon.png"/>
   <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
   <meta property="og:type" content="website"/>
@@ -169,7 +170,7 @@ window.onerror=function(msg,src,line,col,err){
     try{ window.posthog.capture(event, props||{}); }catch(e){}
   };
 
-  // Back from Stripe Checkout: Stripe returns buyers to /?checkout=success|cancel (Game Night+ payments).
+  // Back from Stripe Checkout: Stripe returns buyers to /play?checkout=success|cancel (Game Night+ payments).
   // Read here, before the app tidies the address bar.
   var checkout = new URLSearchParams(location.search).get("checkout");
   // The app opens the Game Night+ screen by itself after checkout or an email sign-in link; that isn't a paywall view.
@@ -290,7 +291,7 @@ window.onerror=function(msg,src,line,col,err){
 
   // Send a sign-in link (for saving Game Night+ to an email, or restoring it on another phone).
   async function sendEmailLink(email) {
-    await sendSignInLinkToEmail(auth, email, { url: window.location.origin + "/", handleCodeInApp: true });
+    await sendSignInLinkToEmail(auth, email, { url: window.location.origin + "/play", handleCodeInApp: true });
     localStorage.setItem("mxt-email-for-signin", email);
   }
 
@@ -1749,7 +1750,7 @@ function App(){
   }
 
   function shareInvite(){
-    const url=`${window.location.origin}${window.location.pathname}?join=${gameCode}`;
+    const url=`${window.location.origin}/play?join=${gameCode}`;
     if(navigator.share){
       navigator.share({
         title:"Mexican Train Game Night",

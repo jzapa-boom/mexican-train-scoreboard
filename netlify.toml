@@ -8,3 +8,17 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]
+
+# The marketing page is the main address and the game is at /play. The files stay where they were
+# (about/index.html, index.html); forced because index.html would otherwise win at "/".
+[[redirects]]
+  from = "/"
+  to = "/about/index.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/play"
+  to = "/index.html"
+  status = 200
+  force = true
