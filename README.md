@@ -1,4 +1,15 @@
 # mexican-train-scoreboard
+## Addresses
+
+| Address | File |
+|---|---|
+| `/` (and `/about`) | `about/index.html`, the marketing page |
+| `/play` | `index.html`, the game |
+| `/tv` | `tv/index.html`, the TV scoreboard |
+
+The first two are rewrites in `netlify.toml`. A script at the top of the marketing page sends old game links,
+the iPhone app, home screen icons and returning players on to `/play`.
+
 ## Firebase database rules
 
 `database.rules.json` is the source of truth for the Realtime Database rules.

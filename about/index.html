@@ -3,9 +3,32 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<script>
+// This page is the main address; the game used to be. Send anyone who meant the game on to /play:
+// old invite links, payment returns and sign-in emails, the iPhone app, home screen icons, the old
+// netlify.app address, and phones that already play. /about always shows this page.
+(function(){
+  if(/^\/about/.test(location.pathname)) return;
+  var toGame = /[?&](join|checkout|oobCode|apiKey)=/.test(location.search)
+    || !!window.Capacitor
+    || location.hostname === "mexican-train-scoreboard.netlify.app"
+    || window.navigator.standalone === true
+    || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  try{
+    // "mxt-visits" is set by the game. Once this tab has shown this page, Back returns here, not to the game.
+    if(!toGame && localStorage.getItem("mxt-visits") && !sessionStorage.getItem("mxt-saw-home")) toGame = true;
+    if(!toGame) sessionStorage.setItem("mxt-saw-home","1");
+  }catch(e){}
+  if(toGame){
+    window.__goingToGame = true;
+    document.documentElement.style.display = "none"; // no flash of this page on the way
+    location.replace("/play" + location.search + location.hash);
+  }
+})();
+</script>
 <title>Mexican Train Game Night: Free Score App for Mexican Train Dominoes</title>
 <meta name="description" content="Keep score for Mexican Train dominoes on everyone's phone. Tap your leftover tiles and the app adds the pips, tracks rounds from double-12 to blank, and shows who's winning. Free, nothing to download."/>
-<link rel="canonical" href="https://mextrainscore.com/about"/>
+<link rel="canonical" href="https://mextrainscore.com/"/>
 <meta name="theme-color" content="#1A1A2E"/>
 <link rel="icon" type="image/png" href="/favicon.png"/>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
@@ -14,7 +37,7 @@
 <meta property="og:site_name" content="Mexican Train Game Night"/>
 <meta property="og:title" content="Mexican Train Game Night: the free scorekeeper"/>
 <meta property="og:description" content="Everyone scores from their own phone. Tap your tiles, the app does the math. Free, nothing to download."/>
-<meta property="og:url" content="https://mextrainscore.com/about"/>
+<meta property="og:url" content="https://mextrainscore.com/"/>
 <meta property="og:image" content="https://mextrainscore.com/about/img/og.png"/>
 <meta property="og:image:width" content="1200"/>
 <meta property="og:image:height" content="630"/>
@@ -51,7 +74,7 @@
   "@type": "FAQPage",
   "mainEntity": [
     {"@type": "Question", "name": "Is the Mexican Train score app free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Keeping score is free, with no limit on games or players. Game Night+ is an optional one-time upgrade for camera pip counting, your full game history and extra themes."}},
-    {"@type": "Question", "name": "Do I need to download anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. It runs in the web browser on iPhone, Android or a computer. Open mextrainscore.com and tap New Game. You can add it to your home screen so it opens like an app."}},
+    {"@type": "Question", "name": "Do I need to download anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. It runs in the web browser on iPhone, Android or a computer. Go to mextrainscore.com and tap Start a game. You can add it to your home screen so it opens like an app."}},
     {"@type": "Question", "name": "Does everyone need a phone?", "acceptedAnswer": {"@type": "Answer", "text": "No. Players can join from their own phone with a 4-letter game code, or the host can enter scores for anyone who doesn't have one."}},
     {"@type": "Question", "name": "How do you score Mexican Train?", "acceptedAnswer": {"@type": "Answer", "text": "At the end of each round, every player adds up the pips (dots) on the tiles left in their hand. The player who went out scores 0. A full game with a double-12 set has 13 rounds, starting with the double-12 as the engine and ending with the double-blank. The lowest total after the last round wins."}},
     {"@type": "Question", "name": "How much is Game Night+?", "acceptedAnswer": {"@type": "Answer", "text": "It is a one-time purchase, not a subscription: $4.99 for the first 200 Founding Players, then $7.99. Refunds within 30 days, no questions asked."}}
@@ -160,14 +183,80 @@
   }
   @media (min-width:861px) and (max-width:1000px){.features{grid-template-columns:repeat(2,1fr)}}
 </style>
+<!-- Visit counting (PostHog), same project and privacy settings as the app. See ANALYTICS.md. -->
+<script>
+(function(){
+  var POSTHOG_KEY  = "phc_m2NQdtVXqS3pSzJmJ9mHQGPXHRhc92RUcWhsrDvWP7LJ"; // public key, same as index.html
+  var POSTHOG_HOST = "https://us.i.posthog.com";
+  // Never send anything from local testing.
+  if(/^(localhost|127\.|192\.168\.)/.test(location.hostname) || location.protocol === "file:") return;
+  if(window.__goingToGame) return; // being sent on to the game, not a marketing visit
+
+  function cleanUrl(u){ try{ var x=new URL(u); return x.origin+x.pathname; }catch(e){ return ""; } }
+
+  // Where the visit came from: a ?utm_source= tag on the link, else the site that linked here.
+  function source(){
+    var tag = new URLSearchParams(location.search).get("utm_source");
+    if(tag) return tag.toLowerCase().slice(0,40);
+    try{
+      var host = new URL(document.referrer).hostname.replace(/^www\./,"");
+      return host === location.hostname.replace(/^www\./,"") ? "own site" : host;
+    }catch(e){ return "direct"; }
+  }
+
+  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset get_distinct_id identify alias set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+
+  window.posthog.init(POSTHOG_KEY, {
+    api_host: POSTHOG_HOST,
+    persistence: "localStorage",     // no cookies; shares the app's random id, so visit -> game can be followed
+    autocapture: false,
+    capture_pageview: false,
+    capture_pageleave: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    person_profiles: "always",
+    before_send: function(ev){
+      if(ev && ev.properties){
+        ["$current_url","$referrer","$initial_current_url","$initial_referrer"].forEach(function(k){
+          if(ev.properties[k]) ev.properties[k]=cleanUrl(ev.properties[k]);
+        });
+      }
+      return ev;
+    }
+  });
+  window.posthog.register({ app_env: location.hostname.indexOf("--")!==-1 ? "preview" : "production" });
+
+  var from = source();
+  function track(event, props, opts){
+    props = props || {}; props.source = from;
+    try{ window.posthog.capture(event, props, opts); }catch(e){}
+  }
+  track("about_viewed");
+
+  // First tap, wheel or key press. Bots load the page but rarely do this, so it separates people from bots.
+  var kinds = ["pointerdown","touchstart","wheel","keydown"];
+  function engaged(e){
+    if(!e.isTrusted) return;
+    kinds.forEach(function(k){ window.removeEventListener(k, engaged, true); });
+    track("about_engaged");
+  }
+  kinds.forEach(function(k){ window.addEventListener(k, engaged, {capture:true, passive:true}); });
+
+  // "Open the app" buttons. Sent as a beacon because the tap leaves the page.
+  document.addEventListener("click", function(e){
+    var a = e.target.closest && e.target.closest("a[data-cta]");
+    if(a) track("about_cta_clicked", {button: a.getAttribute("data-cta")}, {send_instantly:true, transport:"sendBeacon"});
+  });
+})();
+</script>
 </head>
 <body>
 
 <header class="hero">
   <div class="wrap">
     <nav class="nav">
-      <a class="brand" href="/about"><img src="/about/img/logo.svg" alt="" width="40" height="40"/>Mexican Train Game Night</a>
-      <a class="small" href="/">Open the app →</a>
+      <a class="brand" href="/"><img src="/about/img/logo.svg" alt="" width="40" height="40"/>Mexican Train Game Night</a>
+      <a class="small" href="/play" data-cta="nav">Open the app →</a>
     </nav>
     <div class="hero-grid">
       <div>
@@ -175,7 +264,7 @@
         <h1>Game night scoring, <em>without the paper.</em></h1>
         <p class="lead">Everyone keeps score from their own phone. Tap the tiles left in your hand and the app adds up the pips, tracks every round from double-12 down to blank, and shows who's winning.</p>
         <div class="cta-row">
-          <a class="btn btn-main" href="/">Start a game, free</a>
+          <a class="btn btn-main" href="/play" data-cta="hero">Start a game, free</a>
           <a class="btn btn-ghost" href="#how">See how it works</a>
         </div>
         <p class="fine">Free to use · Nothing to download · iPhone, Android or computer</p>
@@ -266,7 +355,7 @@
       </div>
     </div>
     <p class="center" style="color:rgba(255,255,255,.6);font-size:14px;margin-top:18px">$4.99 for the first 200 Founding Players, then $7.99. Full refund within 30 days.</p>
-    <div class="center"><a class="btn btn-main" href="/">Start free, upgrade anytime</a></div>
+    <div class="center"><a class="btn btn-main" href="/play" data-cta="pricing">Start free, upgrade anytime</a></div>
   </div>
 </section>
 
@@ -280,7 +369,7 @@
       </details>
       <details>
         <summary>Do I need to download an app?</summary>
-        <p>No. It runs in the web browser on iPhone, Android or a computer. Open mextrainscore.com and tap New Game. To open it like an app, use "Add to Home Screen" in your browser's share menu.</p>
+        <p>No. It runs in the web browser on iPhone, Android or a computer. Go to mextrainscore.com and tap Start a game. To open it like an app, use "Add to Home Screen" in your browser's share menu.</p>
       </details>
       <details>
         <summary>Does everyone need a phone?</summary>
@@ -296,7 +385,7 @@
       </details>
       <details>
         <summary>Is my data private?</summary>
-        <p>We store only the player names, scores and game codes you enter so your games sync. Photos for camera counting stay on your phone. We don't sell data or show ads. <a href="/legal.html#privacy">Read the privacy policy</a>.</p>
+        <p>We store only the player names, scores and game codes you enter so your games sync. Photos for camera counting stay on your phone. We count visits anonymously to improve the app, and we don't sell data or show ads. <a href="/legal.html#privacy">Read the privacy policy</a>.</p>
       </details>
     </div>
   </div>
@@ -306,14 +395,14 @@
   <div class="wrap">
     <h2>Ready for game night?</h2>
     <p>Start a game now. Your family can join in seconds.</p>
-    <a class="btn btn-main" href="/">Start a game, free</a>
+    <a class="btn btn-main" href="/play" data-cta="final">Start a game, free</a>
   </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <div><a href="/">Open the app</a><a href="/legal.html">Terms, privacy &amp; refunds</a><a href="mailto:mextraingamenight@gmail.com">Contact</a></div>
+    <div><a href="/play" data-cta="footer">Open the app</a><a href="/legal.html">Terms, privacy &amp; refunds</a><a href="mailto:mextraingamenight@gmail.com">Contact</a></div>
     <div>© 2026 Mexican Train Game Night · mextrainscore.com</div>
   </div>
 </footer>
