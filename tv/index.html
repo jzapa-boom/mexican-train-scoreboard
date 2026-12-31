@@ -81,6 +81,12 @@
     td.pl{text-align:left;padding-left:1vw;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     td.cur{background:rgba(255,214,112,0.07);}
     td.tot{font-family:'Fredoka One',cursive;font-size:max(16px,2vw);color:#fff;}
+    /* Double-18 games have 19 round columns: smaller scores and slimmer side columns so they fit. */
+    @media (orientation:landscape){
+      table.many td:not(.pl):not(.tot){font-size:max(10px,1.1vw);}
+      table.many td .win{min-width:1.7vw;}
+      table.many th.pl{width:13%;}
+    }
     td .win{display:inline-block;min-width:2.2vw;border-radius:0.5vw;background:#FFD670;color:#1A1A2E;font-weight:900;}
     td .none{color:rgba(255,255,255,0.15);}
 
@@ -290,6 +296,7 @@
       const s = get(n, p), c = !done && p === cur ? ' class="cur"' : "";
       return `<td${c}>${s === null ? '<span class="none">–</span>' : s === 0 ? '<span class="win">0</span>' : s}</td>`;
     }).join("")}<td class="tot">${total(n)}</td></tr>`).join("");
+    $("grid").classList.toggle("many", visibleRounds.length > 16);
     $("grid").innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
 
     if (done && ranked.length) {
